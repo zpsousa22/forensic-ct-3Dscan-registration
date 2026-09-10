@@ -1,0 +1,555 @@
+import tkinter as tk
+from tkinter import messagebox, ttk
+from datetime import date
+from auth import get_current_role
+from crc.case_detailed import get_case_by_id, get_case_ct_rows, get_case_model_rows, get_case_scan_rows, toggle_case_status, update_case_details
+from crc.permissions import can
+from crc.registration import get_case_registration_rows
+from UI.UI_popups import open_model3d_popup, open_registration_popup, open_exam_popup
+from UI.UI_utils import open_file_external, is_valid_age, DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS
+
+SEX_OPTIONS = ["Masculino", "Feminino"]
+
+class CaseDetailedView:
+    def __init__(self, parent, on_back=None, on_case_updated=None, session_user_id=None):
+        self.on_back = on_back
+        self.on_case_updated = on_case_updated
+        self.session_user_id = session_user_id
+        self.case_id = None
+        self.edit_mode = False
+
+        # Permissões calculadas uma vez por sessão (ver crc/permissions.py) —
+        # usadas em _set_actions_enabled e ao criar os botões "+ Adicionar X".
+        role = get_current_role()
+        self.can_edit_case = can(role, "casos_criar_editar")
+        self.can_toggle_case = can(role, "casos_fechar_apagar")
+        self.can_edit_assets = can(role, "assets_editar")
+
+        self.frame = ttk.Frame(parent)
+        self.frame.pack(fill="both", expand=True)
+
+        self.fields = {}
+        self.status_var = tk.StringVar(value="Ativo")
+        self.header_var = tk.StringVar(value="Detalhe do Caso")
+        today = date.today()
+        self.admission_day_var = tk.StringVar(value=f"{today.day:02d}")
+        self.admission_month_var = tk.StringVar(value=f"{today.month:02d}")
+        self.admission_year_var = tk.StringVar(value=str(today.year))
+
+        self._build_ui()
+        self._set_read_only(True)
+        self._set_actions_enabled(False)
+
+    def _build_ui(self):
+        header = ttk.Frame(self.frame)
+        header.pack(fill="x", pady=(0, 8))
+
+        ttk.Label(header, textvariable=self.header_var, font=("Arial", 13, "bold")).pack(side="left")
+        ttk.Button(header, text="Voltar a Lista", command=self._go_back).pack(side="right")
+
+        content = ttk.Frame(self.frame)
+        content.pack(fill="both", expand=True)
+
+        content.grid_rowconfigure(0, weight=1)
+        content.grid_rowconfigure(1, weight=1)
+        content.grid_columnconfigure(0, weight=1)
+        content.grid_columnconfigure(1, weight=1)
+        content.grid_columnconfigure(2, weight=1)
+
+        info_frame = ttk.LabelFrame(content, text="Informacoes do Caso", padding=10)
+        info_frame.grid(row=0, column=0, rowspan=2, sticky="nsew", padx=(0, 6), pady=0)
+
+        self._build_info_panel(info_frame)
+
+        self.ct_frame = ttk.LabelFrame(content, text="CT", padding=10)
+        self.ct_frame.grid(row=0, column=1, sticky="nsew", padx=(6, 6), pady=(0, 6))
+
+        #Botões CT: Visualizar + Adicionar
+        ct_buttons_row = ttk.Frame(self.ct_frame)
+        ct_buttons_row.pack(side="top", fill="x", pady=(0, 6))
+        self.ct_add_button = ttk.Button(
+            ct_buttons_row, text="+ Adicionar CT", command=self._open_add_ct_dialog
+        )
+        self.ct_add_button.pack(side="right")
+        self.ct_view_button = ttk.Button(
+            ct_buttons_row, text="Visualizar", command=self._view_selected_ct
+        )
+        self.ct_view_button.pack(side="right", padx=(0, 6))
+
+        self.registration_frame = ttk.LabelFrame(content, text="Registos", padding=10)
+        self.registration_frame.grid(row=1, column=1, sticky="nsew", padx=(6, 6), pady=(6, 0))
+
+        #Botões Registration: Visualizar + Adicionar
+        registration_buttons_row = ttk.Frame(self.registration_frame)
+        registration_buttons_row.pack(side="top", fill="x", pady=(0, 6))
+        self.registration_add_button = ttk.Button(
+            registration_buttons_row, text="+ Adicionar Registration", command=self._open_add_registration_dialog
+        )
+        self.registration_add_button.pack(side="right")
+        self.registration_view_button = ttk.Button(
+            registration_buttons_row, text="Visualizar", command=self._view_selected_registration
+        )
+        self.registration_view_button.pack(side="right", padx=(0, 6))
+
+        self.scanner_frame = ttk.LabelFrame(content, text="Scanners 3D", padding=10)
+        self.scanner_frame.grid(row=0, column=2, sticky="nsew", padx=(6, 0), pady=(0, 6))
+
+        #Botões Scan: Visualizar + Adicionar
+        scan_buttons_row = ttk.Frame(self.scanner_frame)
+        scan_buttons_row.pack(side="top", fill="x", pady=(0, 6))
+        self.scan_add_button = ttk.Button(
+            scan_buttons_row, text="+ Adicionar Scan", command=self._open_add_scan_dialog
+        )
+        self.scan_add_button.pack(side="right")
+        self.scan_view_button = ttk.Button(
+            scan_buttons_row, text="Visualizar", command=self._view_selected_scan
+        )
+        self.scan_view_button.pack(side="right", padx=(0, 6))
+
+        self.model_frame = ttk.LabelFrame(content, text="Modelos 3D", padding=10)
+        self.model_frame.grid(row=1, column=2, sticky="nsew", padx=(6, 0), pady=(6, 0))
+
+        #Botões Modelo 3D: Visualizar + Adicionar
+        model_buttons_row = ttk.Frame(self.model_frame)
+        model_buttons_row.pack(side="top", fill="x", pady=(0, 6))
+        self.model_add_button = ttk.Button(
+            model_buttons_row, text="+ Adicionar Modelo 3D", command=self._open_add_model3d_dialog
+        )
+        self.model_add_button.pack(side="right")
+        self.model_view_button = ttk.Button(
+            model_buttons_row, text="Visualizar", command=self._view_selected_model
+        )
+        self.model_view_button.pack(side="right", padx=(0, 6))
+
+        # Os botões de adicionar CT/Scan/Registration/Modelo3D ficam desabilitados
+        # de vez para quem não tem permissão (crc/permissions.py, ação "assets_editar")
+        if not self.can_edit_assets:
+            self.ct_add_button.configure(state="disabled")
+            self.scan_add_button.configure(state="disabled")
+            self.registration_add_button.configure(state="disabled")
+            self.model_add_button.configure(state="disabled")
+
+        self.scanner_table = self._create_media_table(self.scanner_frame)
+        self.ct_table = self._create_media_table(self.ct_frame)
+        self.registration_table = self._create_media_table(self.registration_frame)
+        self.model_table = self._create_media_table(self.model_frame)
+
+    def _build_info_panel(self, parent):
+        labels = [
+            ("Utilizador que registou:", "user_id"),
+            ("Nº Processo:", "process_number"),
+            ("Idade:", "age"),
+            ("Sexo:", "sex"),
+            ("Condições de Saúde:", "health_conditions"),
+            ("Causa Provável:", "probable_cause"),
+            ("Data de Admissão:", "admission_date"),
+        ]
+
+        for idx, (text, key) in enumerate(labels):
+            ttk.Label(parent, text=text).grid(row=idx, column=0, sticky="w", padx=6, pady=5)
+            if key == "sex":
+                combo_sex = ttk.Combobox(parent, values=SEX_OPTIONS, state="disabled", width=29)
+                combo_sex.grid(row=idx, column=1, sticky="ew", padx=6, pady=5)
+                self.fields[key] = combo_sex
+            elif key == "admission_date":
+                date_frame = ttk.Frame(parent)
+                date_frame.grid(row=idx, column=1, sticky="w", padx=6, pady=5)
+
+                day_combo = ttk.Combobox(
+                    date_frame,
+                    values=DAY_OPTIONS,
+                    state="disabled",
+                    textvariable=self.admission_day_var,
+                    width=4,
+                )
+                month_combo = ttk.Combobox(
+                    date_frame,
+                    values=MONTH_OPTIONS,
+                    state="disabled",
+                    textvariable=self.admission_month_var,
+                    width=4,
+                )
+                year_combo = ttk.Combobox(
+                    date_frame,
+                    values=YEAR_OPTIONS,
+                    state="disabled",
+                    textvariable=self.admission_year_var,
+                    width=6,
+                )
+
+                day_combo.pack(side="left")
+                ttk.Label(date_frame, text="/").pack(side="left", padx=3)
+                month_combo.pack(side="left")
+                ttk.Label(date_frame, text="/").pack(side="left", padx=3)
+                year_combo.pack(side="left")
+
+                self.fields[key] = (day_combo, month_combo, year_combo)
+            else:
+                entry = ttk.Entry(parent, width=32)
+                entry.grid(row=idx, column=1, sticky="ew", padx=6, pady=5)
+                self.fields[key] = entry
+
+        ttk.Label(parent, text="Estado:").grid(row=7, column=0, sticky="w", padx=6, pady=5)
+        status_display = ttk.Label(parent, textvariable=self.status_var, width=29, anchor="w")
+        status_display.grid(row=7, column=1, sticky="ew", padx=6, pady=5)
+
+        buttons = ttk.Frame(parent)
+        buttons.grid(row=8, column=0, columnspan=2, sticky="w", padx=6, pady=(10, 0))
+
+        self.btn_edit = ttk.Button(buttons, text="Editar", command=self._enable_edit)
+        self.btn_edit.pack(side="left", padx=(0, 6))
+
+        self.btn_save = ttk.Button(buttons, text="Guardar", command=self._save_changes)
+        self.btn_save.pack(side="left", padx=(0, 6))
+
+        self.btn_toggle_status = ttk.Button(buttons, text="Inativar", command=self._toggle_status)
+        self.btn_toggle_status.pack(side="left")
+
+        parent.grid_columnconfigure(1, weight=1)
+
+    def _create_media_table(self, parent):
+        columns = ("date", "operator", "reference")
+        table = ttk.Treeview(parent, columns=columns, show="headings", height=6, selectmode="browse")
+        table.heading("date", text="Data")
+        table.heading("operator", text="Operador")
+        table.heading("reference", text="Referencia")
+
+        table.column("date", width=120, anchor="center", stretch=True)
+        table.column("operator", width=150, anchor="w", stretch=True)
+        table.column("reference", width=180, anchor="w", stretch=True)
+
+        table.pack(fill="both", expand=True)
+        table.insert("", tk.END, values=("-", "-", "Sem registos nesta fase"))
+
+        return table
+
+    def _fill_media_table(self, table, rows):
+        for item_id in table.get_children():
+            table.delete(item_id)
+
+        if not rows:
+            table.insert("", tk.END, values=("-", "-", "Sem registos nesta fase"))
+            return
+
+        for row in rows:
+            media_date, media_operator, media_reference = row
+            table.insert(
+                "",
+                tk.END,
+                values=(
+                    "" if media_date is None else str(media_date),
+                    "" if media_operator is None else str(media_operator),
+                    "" if media_reference is None else str(media_reference),
+                ),
+            )
+
+    def _load_ct_rows(self):
+        if self.case_id is None:
+            self._fill_media_table(self.ct_table, [])
+            return
+
+        ct_rows = get_case_ct_rows(self.case_id)
+        self._fill_media_table(self.ct_table, ct_rows)
+
+    def _load_scan_rows(self):
+        if self.case_id is None:
+            self._fill_media_table(self.scanner_table, [])
+            return
+
+        scan_rows = get_case_scan_rows(self.case_id)
+        self._fill_media_table(self.scanner_table, scan_rows)
+
+    def _load_registration_rows(self):
+        if self.case_id is None:
+            self._fill_media_table(self.registration_table, [])
+            return
+        registration_rows = get_case_registration_rows(self.case_id)
+        self._fill_media_table(self.registration_table, registration_rows)
+
+    def _load_model_rows(self):
+        if self.case_id is None:
+            self._fill_media_table(self.model_table, [])
+            return
+        model_rows = get_case_model_rows(self.case_id)
+        self._fill_media_table(self.model_table, model_rows)
+
+    def _view_selected_row(self, table):
+        selected = table.selection()
+        if not selected:
+            messagebox.showwarning("Visualizar", "Seleciona primeiro uma linha da tabela.")
+            return
+
+        values = table.item(selected[0], "values")
+        relative_path = values[2] if len(values) >= 3 else None
+        open_file_external(relative_path)
+
+    #Funções para utilziador clicar no botão "Visualizar" de cada tabela, que chamam a função genérica _view_selected_row
+    def _view_selected_ct(self):
+        self._view_selected_row(self.ct_table)
+
+    def _view_selected_scan(self):
+        self._view_selected_row(self.scanner_table)
+
+    def _view_selected_registration(self):
+        self._view_selected_row(self.registration_table)
+
+    def _view_selected_model(self):
+        self._view_selected_row(self.model_table)
+
+    #Funções para abrir os popups de adicionar CT/Scan/Registration/Model3D
+    def _open_add_model3d_dialog(self):
+        if self.case_id is None:
+            return
+        process_number = self.fields["process_number"].get().strip()
+        def on_saved():
+            self._load_model_rows()
+            messagebox.showinfo("Adicionar Modelo 3D", "O modelo 3D foi guardado com sucesso.")
+        open_model3d_popup(self.frame, self.case_id, process_number, on_saved)
+
+    def _open_add_registration_dialog(self):
+        if self.case_id is None:
+            return
+        process_number = self.fields["process_number"].get().strip()
+        def on_saved():
+            self._load_registration_rows()
+            messagebox.showinfo("Adicionar Registration", "A registration foi guardado com sucesso.")
+        open_registration_popup(self.frame, self.case_id, process_number, self.session_user_id, on_saved)
+
+    def _open_add_ct_dialog(self):
+        if self.case_id is None:
+            return
+        process_number = self.fields["process_number"].get().strip()
+        def on_saved():
+            self._load_ct_rows()
+            messagebox.showinfo("Adicionar CT", "O exame CT foi guardado com sucesso.")
+        open_exam_popup(self.frame, self._load_ct_rows, locked_case=(self.case_id, process_number), locked_type="CT")
+
+    def _open_add_scan_dialog(self):
+        if self.case_id is None:
+            return
+        process_number = self.fields["process_number"].get().strip()
+        def on_saved():
+            self._load_scan_rows()
+            messagebox.showinfo("Adicionar Imagem/Exame", "O exame foi gravado com sucesso.")
+        open_exam_popup(self.frame, self._load_scan_rows, locked_case=(self.case_id, process_number), locked_type="Scan")
+
+
+    def _set_read_only(self, read_only):
+        entry_state = "readonly" if read_only else "normal"
+        sex_state = "disabled" if read_only else "readonly"
+
+        for key, widget in self.fields.items():
+            if key == "sex":
+                widget.configure(state=sex_state)
+                continue
+            if key == "admission_date":
+                date_state = "disabled" if read_only else "readonly"
+                for date_widget in widget:
+                    date_widget.configure(state=date_state)
+                continue
+            widget.configure(state=entry_state)
+
+    def _set_admission_date_value(self, value):
+        self.admission_day_var.set("")
+        self.admission_month_var.set("")
+        self.admission_year_var.set("")
+
+        if value is None:
+            return
+
+        text = str(value).strip()
+        if not text:
+            return
+
+        parts = None
+        if "/" in text:
+            parts = text.split("/")
+            if len(parts) == 3:
+                day, month, year = parts
+            else:
+                return
+        elif "-" in text:
+            parts = text.split("-")
+            if len(parts) == 3 and len(parts[0]) == 4:
+                year, month, day = parts
+            elif len(parts) == 3:
+                day, month, year = parts
+            else:
+                return
+        else:
+            return
+
+        day = day.zfill(2)
+        month = month.zfill(2)
+        year = year.strip()
+
+        if day in DAY_OPTIONS and month in MONTH_OPTIONS and year in YEAR_OPTIONS:
+            self.admission_day_var.set(day)
+            self.admission_month_var.set(month)
+            self.admission_year_var.set(year)
+
+    def _get_admission_date_value(self):
+        day = self.admission_day_var.get().strip()
+        month = self.admission_month_var.get().strip()
+        year = self.admission_year_var.get().strip()
+
+        if not day and not month and not year:
+            return None, True
+
+        if day not in DAY_OPTIONS or month not in MONTH_OPTIONS or year not in YEAR_OPTIONS:
+            return None, False
+
+        return f"{year}-{month}-{day}", True
+
+    def _set_actions_enabled(self, enabled):
+        # "enabled" reflete se há um caso aberto; can_edit_case/can_toggle_case
+        # refletem a role (crc/permissions.py) — precisa das duas coisas para ligar.
+        self.btn_edit.configure(state="normal" if enabled and self.can_edit_case else "disabled")
+        self.btn_save.configure(state="disabled")
+        self.btn_toggle_status.configure(state="normal" if enabled and self.can_toggle_case else "disabled")
+
+    def _set_toggle_label(self, status_text):
+        if status_text.strip().lower() == "ativo":
+            self.btn_toggle_status.configure(text="Inativar")
+        else:
+            self.btn_toggle_status.configure(text="Reativar")
+
+    def _go_back(self):
+        if self.on_back:
+            self.on_back()
+
+    def _enable_edit(self):
+        if self.case_id is None:
+            return
+        self.edit_mode = True
+        self._set_read_only(False)
+        self.btn_save.configure(state="normal")
+
+    def _save_changes(self):
+        if self.case_id is None:
+            return
+
+        user_id = self.fields["user_id"].get().strip()
+        process_number = self.fields["process_number"].get().strip()
+        age_text = self.fields["age"].get().strip()
+        if not is_valid_age(age_text):
+            messagebox.showwarning("Idade inválida", "Introduz uma idade válida (entre 0 e 130), ou deixa em branco.")
+            return
+        age = age_text or None
+        sex = self.fields["sex"].get().strip() or None
+        health_conditions = self.fields["health_conditions"].get().strip() or None
+        probable_cause = self.fields["probable_cause"].get().strip() or None
+        admission_date, valid_admission_date = self._get_admission_date_value()
+        status_text = self.status_var.get().strip() or "Ativo"
+
+        if not valid_admission_date:
+            messagebox.showwarning("Data inválida", "Seleciona uma data válida no formato dia/mês/ano.")
+            return
+
+        if not user_id or not process_number:
+            messagebox.showwarning("Campos obrigatórios", "Utilizador e Nº Processo são obrigatórios.")
+            return
+
+        ok, error_message = update_case_details(
+            self.case_id,
+            user_id,
+            process_number,
+            age,
+            sex,
+            health_conditions,
+            probable_cause,
+            admission_date,
+            status_text,
+        )
+        if not ok:
+            messagebox.showerror("Erro", error_message or "Não foi possível guardar as alterações do caso.")
+            return
+
+        self.edit_mode = False
+        self._set_read_only(True)
+        self.btn_save.configure(state="disabled")
+
+        if self.on_case_updated:
+            self.on_case_updated(self.case_id)
+
+    def _toggle_status(self):
+        if self.case_id is None:
+            return
+
+        current = self.status_var.get().strip() or "Ativo"
+        action = "inativar" if current.lower() == "ativo" else "reativar"
+
+        confirmed = messagebox.askyesno(
+            "Confirmar alteração de estado",
+            f"Pretendes {action} o caso ID {self.case_id}?",
+        )
+        if not confirmed:
+            return
+
+        next_status = toggle_case_status(self.case_id)
+        if next_status is None:
+            messagebox.showerror("Erro", "Não foi possível alterar o estado do caso.")
+            return
+
+        next_text = "Ativo" if int(next_status) == 1 else "Inativo"
+        self.status_var.set(next_text)
+        self._set_toggle_label(next_text)
+
+        if self.on_case_updated:
+            self.on_case_updated(self.case_id)
+
+    def open_case(self, case_id):
+        row = get_case_by_id(case_id)
+        if row is None:
+            messagebox.showerror("Erro", "Não foi possível carregar o detalhe do caso.")
+            return False
+
+        # Garante que os Entry podem ser atualizados antes de voltar ao modo leitura.
+        self._set_read_only(False)
+
+        (
+            self.case_id,
+            user_id,
+            process_number,
+            age,
+            sex,
+            health_conditions,
+            probable_cause,
+            admission_date,
+            status,
+        ) = row
+
+        self.header_var.set(f"Detalhe do Caso #{self.case_id}")
+
+        self.fields["user_id"].delete(0, tk.END)
+        self.fields["user_id"].insert(0, "" if user_id is None else str(user_id))
+
+        self.fields["process_number"].delete(0, tk.END)
+        self.fields["process_number"].insert(0, "" if process_number is None else str(process_number))
+
+        self.fields["age"].delete(0, tk.END)
+        self.fields["age"].insert(0, "" if age is None else str(age))
+
+        self.fields["sex"].set("" if sex is None else str(sex))
+
+        self.fields["health_conditions"].delete(0, tk.END)
+        self.fields["health_conditions"].insert(0, "" if health_conditions is None else str(health_conditions))
+
+        self.fields["probable_cause"].delete(0, tk.END)
+        self.fields["probable_cause"].insert(0, "" if probable_cause is None else str(probable_cause))
+
+        self._set_admission_date_value(admission_date)
+
+        status_text = "Ativo" if int(status) == 1 else "Inativo"
+        self.status_var.set(status_text)
+        self._set_toggle_label(status_text)
+
+        self.edit_mode = False
+        self._set_read_only(True)
+        self._set_actions_enabled(True)
+        self._load_scan_rows()
+        self._load_ct_rows()
+        self._load_registration_rows()
+        self._load_model_rows()
+
+        return True

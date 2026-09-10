@@ -1,0 +1,331 @@
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+from datetime import date
+
+from crc.operator import insert_operator, get_all_users_basic, get_all_operators, get_or_create_operator_for_user
+from crc.add_asset import copy_image_to_assets
+from crc.registration import get_case_registrations_for_model, insert_model_3d, get_available_ct_for_registration, get_available_scan_for_registration, insert_registration
+from crc.cases import get_all_cases
+from crc.case_detailed import insert_asset_with_media
+from UI.UI_utils import DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS
+
+#Funções de pop-ups para gestão de operadores
+def open_new_operator_dialog(parent, on_created):
+    dialog = tk.Toplevel(parent)
+    dialog.title("Novo Operador")
+    dialog.resizable(False, False)
+    dialog.transient(parent)
+    dialog.grab_set()
+
+    ttk.Label(dialog, text="Nome:").grid(row=0, column=0, padx=10, pady=10, sticky="w")
+    entry_name = ttk.Entry(dialog, width=28)
+    entry_name.grid(row=0, column=1, padx=10, pady=10)
+
+    has_account_var = tk.BooleanVar(value=False)
+
+    combo_user = ttk.Combobox(dialog, state="disabled", width=26)
+    users = get_all_users_basic()
+    user_map = {f"{name} (ID {user_id})": user_id for user_id, name in users}
+    combo_user["values"] = list(user_map.keys())
+
+    def on_toggle_account():
+        combo_user.configure(state="readonly" if has_account_var.get() else "disabled")
+
+    ttk.Checkbutton(
+        dialog,
+        text="Tem conta no sistema?",
+        variable=has_account_var,
+        command=on_toggle_account,
+    ).grid(row=1, column=0, columnspan=2, padx=10, pady=(0, 5), sticky="w")
+
+    ttk.Label(dialog, text="Utilizador:").grid(row=2, column=0, padx=10, pady=10, sticky="w")
+    combo_user.grid(row=2, column=1, padx=10, pady=10)
+
+    def on_save():
+        name = entry_name.get().strip()
+        if not name:
+            messagebox.showwarning("Nome obrigatório", "Escreve o nome do operador.", parent=dialog)
+            return
+
+        user_id = None
+        if has_account_var.get():
+            selected = combo_user.get()
+            user_id = user_map.get(selected)
+
+        ok, error_message = insert_operator(name, user_id)
+        if ok:
+            dialog.destroy()
+            on_created(name)
+        else:
+            messagebox.showerror("Erro", error_message or "Não foi possível criar o operador.", parent=dialog)
+
+    ttk.Button(dialog, text="Guardar", command=on_save).grid(row=3, column=0, columnspan=2, pady=15)
+
+#POP UPS EXAMEs
+def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
+    operators = get_all_operators()
+    if not operators:
+        messagebox.showwarning("Adicionar Imagem/Exame", "Ainda não existe nenhum operador registado.")
+        return
+
+    if locked_case is None:
+        cases = get_all_cases()
+        if not cases:
+            messagebox.showwarning("Adicionar Imagem/Exame", "Ainda não existe nenhum caso criado.")
+            return
+
+    dialog = tk.Toplevel(parent)
+    dialog.title("Adicionar Imagem/Exame")
+    dialog.transient(parent)
+    dialog.grab_set()
+
+    operator_options = {name: operator_id for operator_id, name, user_id in operators}
+    # Tipo -> valor que insert_asset_with_media espera ("ct"/"scan"); o texto do dropdown ("CT"/"Scan") já bate certo com o nome da subpasta
+    type_options = {"CT": "ct", "Scan": "scan"}
+
+    ttk.Label(dialog, text="Caso:").grid(row=0, column=0, sticky="w", padx=8, pady=6)
+    if locked_case is None:
+        # Cada caso guarda (case_id, process_number) — precisamos dos dois: o id para a BD, o process_number para a pasta
+        case_options = {f"{row[2]} (#{row[0]})": (row[0], row[2]) for row in cases}
+        case_var = tk.StringVar(value=list(case_options.keys())[0])
+        ttk.Combobox(
+            dialog, textvariable=case_var, values=list(case_options.keys()), state="readonly", width=35
+        ).grid(row=0, column=1, padx=8, pady=6)
+    else:
+        locked_label = f"{locked_case[1]} (#{locked_case[0]})"
+        case_options = {locked_label: locked_case}
+        case_var = tk.StringVar(value=locked_label)
+        ttk.Label(dialog, text=locked_label).grid(row=0, column=1, sticky="w", padx=8, pady=6)
+
+    ttk.Label(dialog, text="Tipo:").grid(row=1, column=0, sticky="w", padx=8, pady=6)
+    if locked_type is None:
+        type_var = tk.StringVar(value=list(type_options.keys())[0])
+        ttk.Combobox(
+            dialog, textvariable=type_var, values=list(type_options.keys()), state="readonly", width=35
+        ).grid(row=1, column=1, padx=8, pady=6)
+    else:
+        type_var = tk.StringVar(value=locked_type)
+        ttk.Label(dialog, text=locked_type).grid(row=1, column=1, sticky="w", padx=8, pady=6)
+
+    ttk.Label(dialog, text="Operador:").grid(row=2, column=0, sticky="w", padx=8, pady=6)
+    operator_var = tk.StringVar(value=list(operator_options.keys())[0])
+    ttk.Combobox(
+        dialog, textvariable=operator_var, values=list(operator_options.keys()), state="readonly", width=35
+    ).grid(row=2, column=1, padx=8, pady=6)
+
+    ttk.Label(dialog, text="Data:").grid(row=3, column=0, sticky="w", padx=8, pady=6)
+    date_frame = ttk.Frame(dialog)
+    date_frame.grid(row=3, column=1, sticky="w", padx=8, pady=6)
+    today = date.today()
+    day_var = tk.StringVar(value=f"{today.day:02d}")
+    month_var = tk.StringVar(value=f"{today.month:02d}")
+    year_var = tk.StringVar(value=str(today.year))
+    ttk.Combobox(date_frame, values=DAY_OPTIONS, textvariable=day_var, width=4, state="readonly").pack(side="left")
+    ttk.Label(date_frame, text="/").pack(side="left", padx=3)
+    ttk.Combobox(date_frame, values=MONTH_OPTIONS, textvariable=month_var, width=4, state="readonly").pack(side="left")
+    ttk.Label(date_frame, text="/").pack(side="left", padx=3)
+    ttk.Combobox(date_frame, values=YEAR_OPTIONS, textvariable=year_var, width=6, state="readonly").pack(side="left")
+
+    ttk.Label(dialog, text="Ficheiro:").grid(row=4, column=0, sticky="w", padx=8, pady=6)
+    link_var = tk.StringVar(value="Nenhum ficheiro selecionado")
+    ttk.Label(dialog, textvariable=link_var, width=35).grid(row=4, column=1, sticky="w", padx=8, pady=6)
+
+    selected_relative_path = {"value": None}
+
+    def choose_file():
+        case_id, process_number = case_options[case_var.get()]
+        source_path = filedialog.askopenfilename(title="Selecionar ficheiro", parent=dialog)
+        if not source_path:
+            return
+        folder_name = type_var.get()  # "CT" ou "Scan" — mesmo nome da subpasta
+        ok, message, destination = copy_image_to_assets(source_path, case_id, process_number, folder_name)
+        if not ok:
+            messagebox.showerror("Adicionar Imagem/Exame", message)
+            return
+        selected_relative_path["value"] = destination
+        link_var.set(destination)
+
+    ttk.Button(dialog, text="Selecionar Ficheiro", command=choose_file).grid(
+        row=5, column=1, sticky="w", padx=8, pady=(0, 6)
+    )
+
+    def save():
+        case_id, process_number = case_options.get(case_var.get(), (None, None))
+        operator_id = operator_options.get(operator_var.get())
+        media_type = type_options.get(type_var.get())
+        link = selected_relative_path["value"]
+
+        if case_id is None or operator_id is None:
+            messagebox.showwarning("Adicionar Imagem/Exame", "Escolhe um caso e um operador.")
+            return
+
+        if not link:
+            messagebox.showwarning("Adicionar Imagem/Exame", "Seleciona um ficheiro.")
+            return
+
+        exam_date = f"{year_var.get()}-{month_var.get()}-{day_var.get()}"
+
+        ok, error_message = insert_asset_with_media(case_id, operator_id, exam_date, link, media_type)
+        if not ok:
+            messagebox.showerror("Adicionar Imagem/Exame", error_message)
+            return
+
+        dialog.destroy()
+        on_saved()
+
+    ttk.Button(dialog, text="Guardar", command=save).grid(row=6, column=0, columnspan=2, pady=(10, 8))
+
+def open_model3d_popup(parent, case_id, process_number, on_saved):
+    registrations = get_case_registrations_for_model(case_id)
+    if not registrations:
+        messagebox.showwarning("Adicionar Modelo 3D", "Este caso ainda não tem nenhuma registration.")
+        return
+
+    operators = get_all_operators()
+    if not operators:
+        messagebox.showwarning("Adicionar Modelo 3D", "Ainda não existe nenhum operador registado.")
+        return
+
+    dialog = tk.Toplevel(parent)
+    dialog.title("Adicionar Modelo 3D")
+    dialog.transient(parent)
+    dialog.grab_set()
+
+    registration_options = {
+        f"#{reg_id} - {reg_date} - {operator_name}": reg_id
+        for reg_id, reg_date, operator_name, reg_link in registrations
+    }
+    operator_options = {name: operator_id for operator_id, name, user_id in operators}
+    
+    ttk.Label(dialog, text="Registration:").grid(row=0, column=0, sticky="w", padx=8, pady=6)
+    registration_var = tk.StringVar(value=list(registration_options.keys())[0])
+    ttk.Combobox(
+        dialog, textvariable=registration_var, values=list(registration_options.keys()), state="readonly", width=35
+    ).grid(row=0, column=1, padx=8, pady=6)
+
+    ttk.Label(dialog, text="Operador:").grid(row=1, column=0, sticky="w", padx=8, pady=6)
+    operator_var = tk.StringVar(value=list(operator_options.keys())[0])
+    ttk.Combobox(
+        dialog, textvariable=operator_var, values=list(operator_options.keys()), state="readonly", width=35
+    ).grid(row=1, column=1, padx=8, pady=6)
+
+    ttk.Label(dialog, text="Data:").grid(row=2, column=0, sticky="w", padx=8, pady=6)
+    date_frame = ttk.Frame(dialog)
+    date_frame.grid(row=2, column=1, sticky="w", padx=8, pady=6)
+    today = date.today()
+    day_var = tk.StringVar(value=f"{today.day:02d}")
+    month_var = tk.StringVar(value=f"{today.month:02d}")
+    year_var = tk.StringVar(value=str(today.year))
+    ttk.Combobox(date_frame, values=DAY_OPTIONS, textvariable=day_var, width=4, state="readonly").pack(side="left")
+    ttk.Label(date_frame, text="/").pack(side="left", padx=3)
+    ttk.Combobox(date_frame, values=MONTH_OPTIONS, textvariable=month_var, width=4, state="readonly").pack(side="left")
+    ttk.Label(date_frame, text="/").pack(side="left", padx=3)
+    ttk.Combobox(date_frame, values=YEAR_OPTIONS, textvariable=year_var, width=6, state="readonly").pack(side="left")
+
+    ttk.Label(dialog, text="Ficheiro:").grid(row=3, column=0, sticky="w", padx=8, pady=6)
+    link_var = tk.StringVar(value="Nenhum ficheiro selecionado")
+    ttk.Label(dialog, textvariable=link_var, width=35).grid(row=3, column=1, sticky="w", padx=8, pady=6)
+
+    selected_relative_path = {"value": None}
+
+    def choose_file():
+        source_path = filedialog.askopenfilename(title="Selecionar ficheiro do Modelo 3D", parent=dialog)
+        if not source_path:
+            return
+        ok, message, destination = copy_image_to_assets(source_path, case_id, process_number, "Modelo3D")
+        if not ok:
+            messagebox.showerror("Adicionar Modelo 3D", message)
+            return
+        selected_relative_path["value"] = destination
+        link_var.set(destination)
+
+    ttk.Button(dialog, text="Selecionar Ficheiro", command=choose_file).grid(
+        row=4, column=1, sticky="w", padx=8, pady=(0, 6)
+    )
+
+    def save():
+        registration_id = registration_options.get(registration_var.get())
+        operator_id = operator_options.get(operator_var.get())
+        link = selected_relative_path["value"]
+
+        if registration_id is None or operator_id is None:
+            messagebox.showwarning("Adicionar Modelo 3D", "Escolhe uma registration e um operador.")
+            return
+
+        if not link:
+            messagebox.showwarning("Adicionar Modelo 3D", "Seleciona um ficheiro para o Modelo 3D.")
+            return
+
+        model_date = f"{year_var.get()}-{month_var.get()}-{day_var.get()}"
+
+        ok, error_message = insert_model_3d(registration_id, operator_id, model_date, link, case_id)
+        if not ok:
+            messagebox.showerror("Adicionar Modelo 3D", error_message)
+            return
+        
+        dialog.destroy()
+        on_saved()
+
+    ttk.Button(dialog, text="Guardar", command=save).grid(row=5, column=0, columnspan=2, pady=(10, 8))
+
+def open_registration_popup(parent, case_id, process_number, session_user_id, on_saved):
+    ct_rows = get_available_ct_for_registration(case_id)
+    if not ct_rows:
+        messagebox.showwarning("Adicionar Registration", "Este caso ainda não tem nenhum CT.")
+        return
+
+    scan_rows = get_available_scan_for_registration(case_id)
+    if not scan_rows:
+        messagebox.showwarning("Adicionar Registration", "Este caso ainda não tem nenhum Scan.")
+        return
+
+    operator_id = get_or_create_operator_for_user(session_user_id)
+    if operator_id is None:
+        messagebox.showerror("Adicionar Registration", "Não foi possível identificar o operador da sessão.")
+        return
+
+    dialog = tk.Toplevel(parent)
+    dialog.title("Adicionar Registration")
+    dialog.transient(parent)
+    dialog.grab_set()
+
+    ct_options = {
+        f"#{ct_id} - {ct_date} - {operator_name}": ct_id
+        for ct_id, ct_date, operator_name, ct_link in ct_rows
+    }
+    scan_options = {
+        f"#{scan_id} - {scan_date} - {operator_name}": scan_id
+        for scan_id, scan_date, operator_name, scan_link in scan_rows
+    }
+
+    ttk.Label(dialog, text="CT:").grid(row=0, column=0, sticky="w", padx=8, pady=6)
+    ct_var = tk.StringVar(value=list(ct_options.keys())[0])
+    ttk.Combobox(
+        dialog, textvariable=ct_var, values=list(ct_options.keys()), state="readonly", width=35
+    ).grid(row=0, column=1, padx=8, pady=6)
+
+    ttk.Label(dialog, text="Scan:").grid(row=1, column=0, sticky="w", padx=8, pady=6)
+    scan_var = tk.StringVar(value=list(scan_options.keys())[0])
+    ttk.Combobox(
+        dialog, textvariable=scan_var, values=list(scan_options.keys()), state="readonly", width=35
+    ).grid(row=1, column=1, padx=8, pady=6)
+
+    def save():
+        ct_id = ct_options.get(ct_var.get())
+        scan_id = scan_options.get(scan_var.get())
+
+        if ct_id is None or scan_id is None:
+            messagebox.showwarning("Adicionar Registration", "Escolhe um CT e um Scan.")
+            return
+
+        registration_date = date.today().strftime("%Y-%m-%d")
+
+        ok, error_message = insert_registration(ct_id, scan_id, operator_id, registration_date, case_id, process_number)
+        if not ok:
+            messagebox.showerror("Adicionar Registration", error_message)
+            return
+        
+        dialog.destroy()
+        on_saved()
+
+    ttk.Button(dialog, text="Guardar", command=save).grid(row=2, column=0, columnspan=2, pady=(10, 8))

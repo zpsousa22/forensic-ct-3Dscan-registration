@@ -1,0 +1,77 @@
+from datetime import date
+import os
+import tkinter as tk
+from tkinter import ttk, messagebox
+
+from crc.add_asset import get_project_root
+
+DAY_OPTIONS = [f"{day:02d}" for day in range(1, 32)]
+MONTH_OPTIONS = [f"{month:02d}" for month in range(1, 13)]
+YEAR_OPTIONS = [str(year) for year in range(1900, date.today().year + 1)]
+
+#Função para criar frame scrollable
+def build_scrollable_frame(parent):
+    canvas = tk.Canvas(parent)
+    scrollbar = ttk.Scrollbar(parent, orient="vertical", command=canvas.yview)
+
+    scrollable_frame = ttk.Frame(canvas)
+
+    scrollable_frame.bind(
+        "<Configure>",
+        lambda _event: canvas.configure(scrollregion=canvas.bbox("all")),
+    )
+
+    canvas.create_window((0, 0), window=scrollable_frame, anchor="nw", tags="frame")
+    canvas.configure(yscrollcommand=scrollbar.set)
+
+    canvas.bind(
+        "<Configure>",
+        lambda event: canvas.itemconfig("frame", width=event.width),
+    )
+
+    canvas.pack(side="left", fill="both", expand=True)
+    scrollbar.pack(side="right", fill="y")
+
+    return scrollable_frame
+
+# Função para aplicar cores alternadas (zebra) nas linhas de um Treeview
+def apply_zebra_tags(treeview):
+    treeview.tag_configure("odd", background="#f3f6fa")
+    treeview.tag_configure("even", background="#ffffff")
+def zebra_tag(index):
+    return "even" if index % 2 == 0 else "odd"
+
+# Valida se o texto de idade está vazio (campo opcional) ou é um número inteiro razoável (0 a 130)
+def is_valid_age(age_text):
+    age_text = age_text.strip()
+    if not age_text:
+        return True
+    return age_text.isdigit() and 0 <= int(age_text) <= 130
+
+# Valida se o texto não excede o tamanho máximo permitido na coluna correspondente da BD
+def is_valid_length(text, max_length):
+    return len(text) <= max_length
+
+# Valida se a password tem pelo menos 8 caracteres, 1 maiúscula, 1 minúscula e 1 número
+def is_valid_password(password):
+    if len(password) < 8:
+        return False
+    has_upper = any(char.isupper() for char in password)
+    has_lower = any(char.islower() for char in password)
+    has_digit = any(char.isdigit() for char in password)
+    return has_upper and has_lower and has_digit
+
+# Abrir ficheiro externamente (a partir do caminho relativo guardado na BD)
+# com a caixa "Abrir com..." nativa do Windows, sem depender de nenhuma aplicação fixa
+def open_file_external(relative_path):
+    if not relative_path or relative_path == "Sem registos nesta fase":
+        messagebox.showwarning("Visualizar", "Esta linha não tem ficheiro associado.")
+        return
+
+    absolute_path = os.path.join(get_project_root(), relative_path)
+
+    if not os.path.isfile(absolute_path):
+        messagebox.showerror("Visualizar", f"Ficheiro não encontrado:\n{absolute_path}")
+        return
+
+    os.startfile(absolute_path, "openas")

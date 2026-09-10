@@ -1,0 +1,280 @@
+import mysql.connector
+import re
+from auth import get_current_user, get_current_role
+from crc.audit import log_audit_event
+from crc.permissions import can
+from config import get_connection
+from crc.utils import to_db_status, CASE_TABLE, ASSET_TABLE, CT_TABLE, SCAN_TABLE, REGISTRATION_TABLE, MODEL_3D_TABLE, OPERATOR_TABLE
+
+def get_case_by_id(case_id):
+    conn = get_connection()
+    if conn is None:
+        return None
+
+    cursor = conn.cursor()
+    try:
+        query = f"""
+            SELECT case_id, user_id, process_number, age, sex,
+                   health_conditions, probable_cause, admission_date, status
+            FROM `{CASE_TABLE}`
+            WHERE case_id = %s
+        """
+        cursor.execute(query, (case_id,))
+        return cursor.fetchone()
+    except Exception as e:
+        print("Erro ao obter detalhe do caso:", e)
+        return None
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def update_case_details(
+    case_id,
+    user_id,
+    process_number,
+    age,
+    sex,
+    health_conditions,
+    probable_cause,
+    admission_date,
+    status_text,
+):
+    if not can(get_current_role(), "casos_criar_editar"):
+        return False, "Não tens permissão para criar ou editar casos."
+
+    conn = get_connection()
+    if conn is None:
+        return False, "Não foi possível ligar à base de dados."
+
+    cursor = conn.cursor()
+    try:
+        status_db = to_db_status(status_text)
+
+        query = f"""
+            UPDATE `{CASE_TABLE}`
+            SET user_id = %s,
+                process_number = %s,
+                age = %s,
+                sex = %s,
+                health_conditions = %s,
+                probable_cause = %s,
+                admission_date = %s,
+                status = %s
+            WHERE case_id = %s
+        """
+        cursor.execute(
+            query,
+            (
+                user_id,
+                process_number,
+                age,
+                sex,
+                health_conditions,
+                probable_cause,
+                admission_date,
+                status_db,
+                case_id,
+            ),
+        )
+        conn.commit()
+        log_audit_event(get_current_user(), case_id, f"Caso atualizado (processo {process_number})")
+        return cursor.rowcount > 0, None
+    except mysql.connector.errors.IntegrityError as e:
+        if e.errno == 1062:
+            return False, f"Já existe um caso com o número de processo '{process_number}'."
+        print("Erro de integridade ao atualizar caso:", e)
+        return False, "Erro de integridade ao atualizar o caso."
+    except Exception as e:
+        print("Erro ao atualizar detalhe do caso:", e)
+        return False, "Erro ao atualizar o caso."
+    finally:
+        cursor.close()
+        conn.close()
+
+#Função que alterna o estado do caso entre ativo (1) e inativo (0)
+def toggle_case_status(case_id):
+    if not can(get_current_role(), "casos_fechar_apagar"):
+        return None
+
+    conn = get_connection()
+    if conn is None:
+        return None
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            f"SELECT status FROM `{CASE_TABLE}` WHERE case_id = %s",
+            (case_id,),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            return None
+
+        current_status = int(row[0])
+        next_status = 0 if current_status == 1 else 1
+
+        cursor.execute(
+            f"UPDATE `{CASE_TABLE}` SET status = %s WHERE case_id = %s",
+            (next_status, case_id),
+        )
+        conn.commit()
+        if cursor.rowcount <= 0:
+            return None
+        status_label = "Ativo" if next_status == 1 else "Inativo" #Apenas para registo de auditoria, não é usado na BD
+        log_audit_event(get_current_user(), case_id, f"Estado do caso alterado para {status_label}")
+        return next_status
+    except Exception as e:
+        print("Erro ao alternar estado do caso:", e)
+        return None
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def get_case_ct_rows(case_id):
+    conn = get_connection()
+    if conn is None:
+        return []
+
+    cursor = conn.cursor()
+    try:
+        query = f"""
+            SELECT a.date, o.name, c.link
+            FROM `{ASSET_TABLE}` a
+            INNER JOIN `{OPERATOR_TABLE}` o ON o.operator_id = a.operator_id
+            INNER JOIN `{CT_TABLE}` c ON c.asset_id = a.asset_id
+            WHERE a.case_id = %s
+            ORDER BY a.date DESC, c.ct_id DESC
+        """
+        cursor.execute(query, (case_id,))
+        return cursor.fetchall()
+    except Exception as e:
+        print("Erro ao listar CT do caso:", e)
+        return []
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def get_case_scan_rows(case_id):
+    conn = get_connection()
+    if conn is None:
+        return []
+
+    cursor = conn.cursor()
+    try:
+        query = f"""
+            SELECT a.date, o.name, s.link
+            FROM `{ASSET_TABLE}` a
+            INNER JOIN `{OPERATOR_TABLE}` o ON o.operator_id = a.operator_id
+            INNER JOIN `{SCAN_TABLE}` s ON s.asset_id = a.asset_id
+            WHERE a.case_id = %s
+            ORDER BY a.date DESC, s.scan_id DESC
+        """
+        cursor.execute(query, (case_id,))
+        return cursor.fetchall()
+    except Exception as e:
+        print("Erro ao listar scans do caso:", e)
+        return []
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def get_case_model_rows(case_id):
+    conn = get_connection()
+    if conn is None:
+        return []
+
+    cursor = conn.cursor()
+    try:
+        query = f"""
+            SELECT m.date, o.name, m.link
+            FROM `{ASSET_TABLE}` a
+            INNER JOIN `{CT_TABLE}` c ON c.asset_id = a.asset_id
+            INNER JOIN `{REGISTRATION_TABLE}` r ON r.ct_id = c.ct_id
+            INNER JOIN `{MODEL_3D_TABLE}` m ON m.registration_id = r.registration_id
+            INNER JOIN `{OPERATOR_TABLE}` o ON o.operator_id = m.operator_id
+            WHERE a.case_id = %s
+            ORDER BY m.date DESC, m.model_3d_id DESC
+        """
+        cursor.execute(query, (case_id,))
+        return cursor.fetchall()
+    except Exception as e:
+        print("Erro ao listar modelos 3D do caso:", e)
+        return []
+    finally:
+        cursor.close()
+        conn.close()
+
+#Função que permite adicionar um asset ao sistema, com a respetiva linha de CT/Scan/Report
+def insert_asset_with_media(case_id, operator_id, date, link, media_type):
+    if not can(get_current_role(), "assets_editar"):
+        return False, "Não tens permissão para adicionar exames/assets."
+
+    # Traduz o tipo escolhido no formulário para o nome da tabela certa
+    table_by_type = {
+        "ct": CT_TABLE,
+        "scan": SCAN_TABLE,
+        "report": "report",
+    }
+    child_table = table_by_type.get(media_type)
+    if child_table is None:
+        return False, "Tipo de exame inválido."
+
+    conn = get_connection()
+    if conn is None:
+        return False, "Não foi possível ligar à base de dados."
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            f"""
+                INSERT INTO `{ASSET_TABLE}` (case_id, operator_id, date)
+                VALUES (%s, %s, %s)
+            """,
+            (case_id, operator_id, date),
+        )
+        asset_id = cursor.lastrowid  # ID gerado pelo MySQL, necessário para ligar o CT/Scan/Report a este asset
+
+        # report tem operator_id próprio (decidido antes); ct/scan usam o operator_id do asset
+        if media_type == "report":
+            cursor.execute(
+                f"""
+                    INSERT INTO `{child_table}` (asset_id, operator_id, link)
+                    VALUES (%s, %s, %s)
+                """,
+                (asset_id, operator_id, link),
+            )
+        else:
+            cursor.execute(
+                f"""
+                    INSERT INTO `{child_table}` (asset_id, link)
+                    VALUES (%s, %s)
+                """,
+                (asset_id, link),
+            )
+
+        conn.commit()
+        log_audit_event(get_current_user(), case_id, f"{media_type.upper()} adicionado", asset_id=asset_id)
+        return True, None
+    except mysql.connector.errors.IntegrityError as e:
+        conn.rollback()
+        if e.errno == 1452:
+            return False, "O caso ou o operador indicado já não existem."
+        print("Erro de integridade ao inserir asset+media:", e)
+        return False, "Não foi possível guardar o exame. Verifica os dados introduzidos."
+    except mysql.connector.errors.DataError as e:
+        conn.rollback()
+        match = re.search(r"column '([^']+)'", str(e))
+        campo = match.group(1) if match else "um dos campos"
+        print("Erro de dados ao inserir asset+media:", e)
+        return False, f"O campo '{campo}' é demasiado longo ou inválido."
+    except Exception as e:
+        conn.rollback()  # desfaz o asset se a segunda inserção falhar, nunca fica órfão
+        print("Erro ao inserir asset+media:", e)
+        return False, "Erro ao guardar o exame."
+    finally:
+        cursor.close()
+        conn.close()
