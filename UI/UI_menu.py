@@ -1,7 +1,7 @@
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from UI.UI_popups import open_exam_popup
+from UI.UI_popups import open_exam_popup, show_success
 from UI.UI_users import show_users_page
 from UI.UI_cases import show_cases_page
 from UI.UI_audit import show_audit_page
@@ -122,7 +122,7 @@ def run_menu(user):
 
         def open_add_image():
             def on_saved():
-                messagebox.showinfo("Adicionar Imagem/Exame", "Exame gravado com sucesso.")
+                show_success(root, "Exame gravado com sucesso.")
             open_exam_popup(root, on_saved)
 
         cards = [

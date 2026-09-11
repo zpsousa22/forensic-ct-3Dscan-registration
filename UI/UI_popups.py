@@ -329,3 +329,18 @@ def open_registration_popup(parent, case_id, process_number, session_user_id, on
         on_saved()
 
     ttk.Button(dialog, text="Guardar", command=save).grid(row=2, column=0, columnspan=2, pady=(10, 8))
+
+def show_success(parent, message, title="Ação concluída com sucesso"):
+    dialog = tk.Toplevel(parent)
+    dialog.title(title)
+    dialog.resizable(False, False)
+    dialog.transient(parent)
+    dialog.grab_set()
+
+    tk.Label(
+        dialog, text=message, fg="#1a7f37", font=("Arial", 10, "bold"),
+        wraplength=280, justify="left", padx=20, pady=15
+    ).pack()
+
+    ttk.Button(dialog, text="OK", command=dialog.destroy).pack(pady=(0, 15))
+    dialog.bind("<Return>", lambda _e: dialog.destroy())

@@ -5,6 +5,7 @@ from datetime import date
 from auth import get_current_role
 from crc.cases import get_all_cases, insert_case
 from crc.permissions import can
+from UI.UI_popups import show_success
 from UI.UI_case_detailed import CaseDetailedView
 from UI.UI_utils import apply_zebra_tags, build_scrollable_frame, zebra_tag, is_valid_age, DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS
 
@@ -384,6 +385,7 @@ def show_cases_page(parent, user_id):
             refresh_cases()
             clear_form()
             open_list_page()
+            show_success(parent, "O caso foi criado com sucesso!")
         else:
             messagebox.showerror("Erro ao inserir caso", error_message or "Não foi possível inserir o caso.")
 

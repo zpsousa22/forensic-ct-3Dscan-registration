@@ -5,7 +5,7 @@ from auth import get_current_role
 from crc.case_detailed import get_case_by_id, get_case_ct_rows, get_case_model_rows, get_case_scan_rows, toggle_case_status, update_case_details
 from crc.permissions import can
 from crc.registration import get_case_registration_rows
-from UI.UI_popups import open_model3d_popup, open_registration_popup, open_exam_popup
+from UI.UI_popups import open_model3d_popup, open_registration_popup, open_exam_popup, show_success
 from UI.UI_utils import open_file_external, is_valid_age, DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS
 
 SEX_OPTIONS = ["Masculino", "Feminino"]
@@ -303,7 +303,7 @@ class CaseDetailedView:
         process_number = self.fields["process_number"].get().strip()
         def on_saved():
             self._load_model_rows()
-            messagebox.showinfo("Adicionar Modelo 3D", "O modelo 3D foi guardado com sucesso.")
+            show_success(self.frame, "O modelo 3D foi guardado com sucesso.")
         open_model3d_popup(self.frame, self.case_id, process_number, on_saved)
 
     def _open_add_registration_dialog(self):
@@ -312,7 +312,7 @@ class CaseDetailedView:
         process_number = self.fields["process_number"].get().strip()
         def on_saved():
             self._load_registration_rows()
-            messagebox.showinfo("Adicionar Registration", "A registration foi guardado com sucesso.")
+            show_success(self.frame, "A registration foi guardada com sucesso.")
         open_registration_popup(self.frame, self.case_id, process_number, self.session_user_id, on_saved)
 
     def _open_add_ct_dialog(self):
@@ -321,8 +321,8 @@ class CaseDetailedView:
         process_number = self.fields["process_number"].get().strip()
         def on_saved():
             self._load_ct_rows()
-            messagebox.showinfo("Adicionar CT", "O exame CT foi guardado com sucesso.")
-        open_exam_popup(self.frame, self._load_ct_rows, locked_case=(self.case_id, process_number), locked_type="CT")
+            show_success(self.frame, "O exame CT foi guardado com sucesso.")
+        open_exam_popup(self.frame, on_saved, locked_case=(self.case_id, process_number), locked_type="CT")
 
     def _open_add_scan_dialog(self):
         if self.case_id is None:
@@ -330,8 +330,8 @@ class CaseDetailedView:
         process_number = self.fields["process_number"].get().strip()
         def on_saved():
             self._load_scan_rows()
-            messagebox.showinfo("Adicionar Imagem/Exame", "O exame foi gravado com sucesso.")
-        open_exam_popup(self.frame, self._load_scan_rows, locked_case=(self.case_id, process_number), locked_type="Scan")
+            show_success(self.frame, "O exame foi gravado com sucesso.")
+        open_exam_popup(self.frame, on_saved, locked_case=(self.case_id, process_number), locked_type="Scan")
 
 
     def _set_read_only(self, read_only):
@@ -472,6 +472,8 @@ class CaseDetailedView:
         if self.on_case_updated:
             self.on_case_updated(self.case_id)
 
+        show_success(self.frame, "As alterações do caso foram guardadas com sucesso.")
+
     def _toggle_status(self):
         if self.case_id is None:
             return
@@ -497,6 +499,8 @@ class CaseDetailedView:
 
         if self.on_case_updated:
             self.on_case_updated(self.case_id)
+
+        show_success(self.frame, f"O caso foi {'ativado' if next_text == 'Ativo' else 'inativado'} com sucesso.")
 
     def open_case(self, case_id):
         row = get_case_by_id(case_id)

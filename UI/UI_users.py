@@ -3,7 +3,7 @@ from tkinter import ttk, messagebox
 
 from crc.users import get_all_users, insert_user, update_user
 from crc.operator import get_all_operators
-from UI.UI_popups import open_new_operator_dialog
+from UI.UI_popups import open_new_operator_dialog, show_success
 from UI.UI_utils import apply_zebra_tags, build_scrollable_frame, zebra_tag, is_valid_length, is_valid_password
 
 
@@ -280,6 +280,7 @@ def show_users_page(parent):
         if ok:
             refresh_users()
             clear_form()
+            show_success(parent, "Utilizador foi criado com sucesso!")
         else:
             messagebox.showerror("Utilizadores", error_message)
 
@@ -311,6 +312,7 @@ def show_users_page(parent):
             refresh_users()
             form_state_var.set(f"A editar utilizador ID {user_id}")
             render_action_buttons(status_text)
+            show_success(parent, f"Utilizador ID {user_id} foi atualizado com sucesso!")
         else:
             messagebox.showerror("Utilizadores", error_message)
 
@@ -326,6 +328,7 @@ def show_users_page(parent):
             status_value_var.set(new_status)
             refresh_users()
             render_action_buttons(new_status)
+            show_success(parent, f"Utilizador ID {user_id} foi {('ativado' if new_status == 'Ativo' else 'inativado')} com sucesso!")
         else:
             messagebox.showerror("Utilizadores", error_message)
 
