@@ -48,8 +48,9 @@ def insert_user(name, password, role, status_text):
             VALUES (%s, %s, %s, %s)
         """
         cursor.execute(query, (name, password_hash, role, status_db))
+        new_user_id = cursor.lastrowid
         conn.commit()
-        log_audit_event(get_current_user(), None, f"Utilizador criado: {name}")
+        log_audit_event(get_current_user(), None, f"Utilizador criado: '{name}' (ID {new_user_id})")
         return True, None
     except mysql.connector.errors.DataError as e:
         match = re.search(r"column '([^']+)'", str(e))
@@ -77,6 +78,24 @@ def update_user(user_id, name, password, role, status_text):
     try:
         status_db = to_db_status(status_text)
 
+        cursor.execute(f"SELECT name, role, status FROM `{USER_TABLE}` WHERE user_id = %s", (user_id,))
+        old_row = cursor.fetchone()
+        if old_row is None:
+            return False, "Utilizador não encontrado."
+
+        old_name, old_role, old_status = old_row
+
+        # Compara valores antigos com os novos, para o audit log dizer exatamente o que mudou
+        changes = []
+        if old_name != name:
+            changes.append(f"nome de '{old_name}' para '{name}'")
+        if old_role != role:
+            changes.append(f"role de '{old_role}' para '{role}'")
+        if int(old_status) != status_db:
+            changes.append(f"estado para {'Ativo' if status_db == 1 else 'Inativo'}")
+        if password:
+            changes.append("password")
+
         if password:
             password_hash = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
             query = f"""
@@ -99,9 +118,16 @@ def update_user(user_id, name, password, role, status_text):
             cursor.execute(query, (name, role, status_db, user_id))
 
         conn.commit()
-        log_audit_event(get_current_user(), None, f"Utilizador atualizado: {name}")
-        return cursor.rowcount > 0, None
-    
+
+        # Só regista evento de auditoria se algo tiver mudado de facto
+        # (evita eventos vazios tipo "utilizador atualizado" sem alteração nenhuma)
+        if changes:
+            log_audit_event(get_current_user(), None, f"Utilizador '{name}' (ID {user_id}) atualizado: {', '.join(changes)}")
+
+        # O utilizador existe (confirmámos com o SELECT acima) e a query correu sem erro,
+        # por isso é sempre sucesso — mesmo que nenhum campo tenha mudado de valor
+        return True, None
+
     except mysql.connector.errors.DataError as e:
         match = re.search(r"column '([^']+)'", str(e))
         campo = match.group(1) if match else "um dos campos"

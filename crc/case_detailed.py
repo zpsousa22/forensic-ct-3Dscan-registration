@@ -51,6 +51,41 @@ def update_case_details(
     try:
         status_db = to_db_status(status_text)
 
+        old_case = get_case_by_id(case_id)
+        if old_case is None:
+            return False, "Caso não encontrado."
+
+        (
+            _old_case_id,
+            old_user_id,
+            old_process_number,
+            old_age,
+            old_sex,
+            old_health_conditions,
+            old_probable_cause,
+            old_admission_date,
+            old_status,
+        ) = old_case
+
+        # Compara valores antigos com os novos, para o audit log dizer exatamente o que mudou
+        changes = []
+        if str(old_user_id) != str(user_id):
+            changes.append(f"utilizador de '{old_user_id}' para '{user_id}'")
+        if old_process_number != process_number:
+            changes.append(f"nº processo de '{old_process_number}' para '{process_number}'")
+        if str(old_age) != str(age):
+            changes.append(f"idade de '{old_age}' para '{age}'")
+        if old_sex != sex:
+            changes.append(f"sexo de '{old_sex}' para '{sex}'")
+        if old_health_conditions != health_conditions:
+            changes.append("condições de saúde")
+        if old_probable_cause != probable_cause:
+            changes.append("causa provável")
+        if str(old_admission_date) != str(admission_date):
+            changes.append(f"data de admissão de '{old_admission_date}' para '{admission_date}'")
+        if int(old_status) != status_db:
+            changes.append(f"estado para {'Ativo' if status_db == 1 else 'Inativo'}")
+
         query = f"""
             UPDATE `{CASE_TABLE}`
             SET user_id = %s,
@@ -78,8 +113,14 @@ def update_case_details(
             ),
         )
         conn.commit()
-        log_audit_event(get_current_user(), case_id, f"Caso atualizado (processo {process_number})")
-        return cursor.rowcount > 0, None
+
+        # Só regista evento de auditoria se algo tiver mudado de facto
+        if changes:
+            log_audit_event(get_current_user(), case_id, f"Caso '{process_number}' atualizado: {', '.join(changes)}")
+
+        # O caso existe (confirmámos com o get_case_by_id acima) e a query correu sem erro,
+        # por isso é sempre sucesso — mesmo que nenhum campo tenha mudado de valor
+        return True, None
     except mysql.connector.errors.IntegrityError as e:
         if e.errno == 1062:
             return False, f"Já existe um caso com o número de processo '{process_number}'."
@@ -91,6 +132,7 @@ def update_case_details(
     finally:
         cursor.close()
         conn.close()
+
 
 #Função que alterna o estado do caso entre ativo (1) e inativo (0)
 def toggle_case_status(case_id):

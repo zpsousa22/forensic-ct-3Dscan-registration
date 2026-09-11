@@ -56,7 +56,7 @@ def insert_case(user_id, process_number, age, sex, health_conditions, probable_c
             create_case_folders(case_id, process_number) #Cria pasta do caso e subpastas de tipo
         except OSError as e:
             print("Erro ao criar pastas do caso:", e)
-        log_audit_event(get_current_user(), case_id, f"Caso criado (processo {process_number})")
+        log_audit_event(get_current_user(), case_id, f"Caso criado: processo '{process_number}' (ID {case_id})")
         return True, None
     except mysql.connector.errors.IntegrityError as e:
         if e.errno == 1062:
