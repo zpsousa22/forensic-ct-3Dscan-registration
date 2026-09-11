@@ -112,7 +112,8 @@ def show_users_page(parent):
     entry_name = ttk.Entry(form_frame, width=28)
     entry_name.grid(row=1, column=1, padx=8, pady=8, sticky="ew")
 
-    ttk.Label(form_frame, text="Password:").grid(row=2, column=0, padx=8, pady=8, sticky="w")
+    password_label_var = tk.StringVar(value="Password:")
+    ttk.Label(form_frame, textvariable=password_label_var).grid(row=2, column=0, padx=8, pady=8, sticky="w")
     entry_password = ttk.Entry(form_frame, width=28, show="*")
     entry_password.grid(row=2, column=1, padx=8, pady=8, sticky="ew")
 
@@ -154,6 +155,7 @@ def show_users_page(parent):
         selected_user_id.set("")
         entry_name.delete(0, tk.END)
         entry_password.delete(0, tk.END)
+        password_label_var.set("Password:")
         combo_role.configure(state="readonly")
         combo_role.set(ROLE_OPTIONS[0])
         combo_status.set("Ativo")
@@ -169,7 +171,9 @@ def show_users_page(parent):
         selected_user_id.set(str(user_id))
         form_mode.set("edit")
         form_state_var.set(f"A editar utilizador ID {user_id}")
+        password_label_var.set("Nova Password (deixar em branco para manter):")
         status_value_var.set(status_text)
+
         combo_status.grid_remove()
         status_value_label.grid(row=0, column=0, sticky="w")
         render_action_buttons(status_text)

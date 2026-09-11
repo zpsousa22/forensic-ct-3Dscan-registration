@@ -5,9 +5,10 @@ from datetime import date
 from crc.operator import insert_operator, get_all_users_basic, get_all_operators, get_or_create_operator_for_user
 from crc.add_asset import copy_image_to_assets
 from crc.registration import get_case_registrations_for_model, insert_model_3d, get_available_ct_for_registration, get_available_scan_for_registration, insert_registration
+from crc.users import change_own_password
 from crc.cases import get_all_cases
 from crc.case_detailed import insert_asset_with_media
-from UI.UI_utils import DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS
+from UI.UI_utils import DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS, is_valid_password
 
 #Funções de pop-ups para gestão de operadores
 def open_new_operator_dialog(parent, on_created):
@@ -344,3 +345,54 @@ def show_success(parent, message, title="Ação concluída com sucesso"):
 
     ttk.Button(dialog, text="OK", command=dialog.destroy).pack(pady=(0, 15))
     dialog.bind("<Return>", lambda _e: dialog.destroy())
+
+
+def open_change_password_popup(parent, user_id, on_changed):
+    dialog = tk.Toplevel(parent)
+    dialog.title("Alterar Password")
+    dialog.resizable(False, False)
+    dialog.transient(parent)
+    dialog.grab_set()
+
+    ttk.Label(dialog, text="Password atual:").grid(row=0, column=0, padx=10, pady=8, sticky="w")
+    entry_current = ttk.Entry(dialog, width=28, show="*")
+    entry_current.grid(row=0, column=1, padx=10, pady=8)
+
+    ttk.Label(dialog, text="Nova password:").grid(row=1, column=0, padx=10, pady=8, sticky="w")
+    entry_new = ttk.Entry(dialog, width=28, show="*")
+    entry_new.grid(row=1, column=1, padx=10, pady=8)
+
+    ttk.Label(dialog, text="Confirmar nova password:").grid(row=2, column=0, padx=10, pady=8, sticky="w")
+    entry_confirm = ttk.Entry(dialog, width=28, show="*")
+    entry_confirm.grid(row=2, column=1, padx=10, pady=8)
+
+    def on_save():
+        current_password = entry_current.get().strip()
+        new_password = entry_new.get().strip()
+        confirm_password = entry_confirm.get().strip()
+
+        if not current_password or not new_password or not confirm_password:
+            messagebox.showwarning("Alterar Password", "Preenche todos os campos.", parent=dialog)
+            return
+
+        if new_password != confirm_password:
+            messagebox.showwarning("Alterar Password", "A nova password e a confirmação não são iguais.", parent=dialog)
+            return
+
+        if not is_valid_password(new_password):
+            messagebox.showwarning(
+                "Alterar Password",
+                "A nova password tem de ter pelo menos 8 caracteres, incluindo maiúscula, minúscula e número.",
+                parent=dialog,
+            )
+            return
+
+        ok, error_message = change_own_password(user_id, current_password, new_password)
+        if not ok:
+            messagebox.showerror("Alterar Password", error_message, parent=dialog)
+            return
+
+        dialog.destroy()
+        on_changed()
+
+    ttk.Button(dialog, text="Guardar", command=on_save).grid(row=3, column=0, columnspan=2, pady=15)

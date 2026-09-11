@@ -113,3 +113,42 @@ def update_user(user_id, name, password, role, status_text):
     finally:
         cursor.close()
         conn.close()
+
+
+
+# Função que permite a um utilizador alterar a própria password.
+# Valida a password atual contra o hash antes de aceitar a nova.
+def change_own_password(user_id, current_password, new_password):
+    if str(get_current_user()) != str(user_id):
+        return False, "Só podes alterar a tua própria password."
+
+    conn = get_connection()
+    if conn is None:
+        return False, "Não foi possível ligar à base de dados."
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(f"SELECT password FROM `{USER_TABLE}` WHERE user_id = %s", (user_id,))
+        row = cursor.fetchone()
+        if row is None:
+            return False, "Utilizador não encontrado."
+
+        stored_hash = row[0]
+        if not bcrypt.checkpw(current_password.encode('utf-8'), stored_hash.encode('utf-8')):
+            return False, "A password atual está incorreta."
+
+        new_hash = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+        cursor.execute(
+            f"UPDATE `{USER_TABLE}` SET password = %s WHERE user_id = %s",
+            (new_hash, user_id),
+        )
+        conn.commit()
+        # Nunca se regista a password (nem a antiga nem a nova) no audit log, só o facto de ter mudado
+        log_audit_event(get_current_user(), None, "Password alterada pelo próprio utilizador")
+        return True, None
+    except Exception as e:
+        print("Erro ao alterar password:", e)
+        return False, "Não foi possível alterar a password."
+    finally:
+        cursor.close()
+        conn.close()

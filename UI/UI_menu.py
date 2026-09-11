@@ -1,7 +1,7 @@
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from UI.UI_popups import open_exam_popup, show_success
+from UI.UI_popups import open_exam_popup, show_success, open_change_password_popup
 from UI.UI_users import show_users_page
 from UI.UI_cases import show_cases_page
 from UI.UI_audit import show_audit_page
@@ -32,6 +32,12 @@ def run_menu(user):
         login()
 
     ttk.Button(top_frame, text="Logout", command=logout).pack(side="right")
+    def open_change_password():
+        def on_changed():
+            show_success(root, "A tua password foi alterada com sucesso.")
+        open_change_password_popup(root, user_id, on_changed)
+
+    ttk.Button(top_frame, text="Alterar Password", command=open_change_password).pack(side="right", padx=(0, 8))
 
     ttk.Separator(root, orient="horizontal").pack(fill="x")
 
