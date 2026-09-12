@@ -116,7 +116,7 @@ def run_menu(user):
 
         ttk.Label(
             content_frame,
-            text="Escolhe uma acao rapida para continuar.",
+            text="Escolhe uma ação rápida para continuar.",
             font=("Arial", 10),
             foreground="#4b5563"
         ).pack(anchor="w", pady=(0, 16))
@@ -140,7 +140,7 @@ def run_menu(user):
             ),
             (
                 "Gerir Casos",
-                "Aceder aos processos, atualizar estado e rever detalhes clinicos.",
+                "Aceder aos processos, atualizar estado e rever detalhes clínicos.",
                 "Abrir Casos",
                 open_cases,
             ),
@@ -151,9 +151,9 @@ def run_menu(user):
                 open_add_image,
             ),
             (
-                "Consultar Estatisticas",
+                "Consultar Estatísticas",
                 "Visualizar indicadores gerais e atividade recente do sistema.",
-                "Ver Estatisticas",
+                "Ver Estatísticas",
                 lambda: messagebox.showinfo("Estatísticas", "Funcionalidade em desenvolvimento."),
             ),
         ]

@@ -127,7 +127,7 @@ def show_users_page(parent):
     combo_role.grid(row=3, column=1, padx=8, pady=8, sticky="ew")
     combo_role.set(ROLE_OPTIONS[0])
 
-    ttk.Label(form_frame, text="Status:").grid(row=4, column=0, padx=8, pady=8, sticky="w")
+    ttk.Label(form_frame, text="Estado:").grid(row=4, column=0, padx=8, pady=8, sticky="w")
     status_field_frame = ttk.Frame(form_frame)
     status_field_frame.grid(row=4, column=1, padx=8, pady=8, sticky="ew")
     status_field_frame.columnconfigure(0, weight=1)

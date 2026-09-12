@@ -38,7 +38,7 @@ def login():
 
                 success_popup.after(1500, open_menu_after_delay)
             except Exception as e:
-                messagebox.showerror("Erro menu", str(e))
+                messagebox.showerror("Erro ao Abrir Menu", str(e))
                 print("ERRO AO ABRIR MENU:", e)
 
 
@@ -54,7 +54,7 @@ def login():
     root.geometry("300x200")
 
     # user_id
-    tk.Label(root, text="User ID").pack(pady=5)
+    tk.Label(root, text="ID de Utilizador").pack(pady=5)
     entry_user = tk.Entry(root)
     entry_user.pack(pady=5)
 

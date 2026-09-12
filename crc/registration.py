@@ -119,18 +119,18 @@ def insert_registration(ct_id, scan_id, operator_id, date, case_id, process_numb
         )
 
         conn.commit()
-        log_audit_event(get_current_user(), case_id, f"Registration criada (ct_id={ct_id}, scan_id={scan_id})", registration_id=registration_id)
+        log_audit_event(get_current_user(), case_id, f"Alinhamento criado (ct_id={ct_id}, scan_id={scan_id})", registration_id=registration_id)
         return True, None
     except mysql.connector.errors.IntegrityError as e:
         conn.rollback()
         if e.errno == 1452:
             return False, "O CT, o Scan ou o operador indicado já não existem."
         print("Erro de integridade ao inserir registration:", e)
-        return False, "Não foi possível guardar a registration. Verifica os dados introduzidos."
+        return False, "Não foi possível guardar o alinhamento. Verifica os dados introduzidos."
     except Exception as e:
         conn.rollback()
         print("Erro ao inserir registration:", e)
-        return False, "Erro ao inserir a registration."
+        return False, "Erro ao inserir o alinhamento."
     finally:
         cursor.close()
         conn.close()
@@ -190,7 +190,7 @@ def insert_model_3d(registration_id, operator_id, date, link, case_id):
     except mysql.connector.errors.IntegrityError as e:
         conn.rollback()
         if e.errno == 1452:
-            return False, "A registration ou o operador indicado já não existem."
+            return False, "O alinhamento ou o operador indicado já não existem."
         print("Erro de integridade ao inserir modelo 3D:", e)
         return False, "Não foi possível guardar o Modelo 3D. Verifica os dados introduzidos."
     except mysql.connector.errors.DataError as e:

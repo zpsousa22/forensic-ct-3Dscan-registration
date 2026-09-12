@@ -198,7 +198,7 @@ def open_model3d_popup(parent, case_id, process_number, on_saved):
     }
     operator_options = {name: operator_id for operator_id, name, user_id in operators}
     
-    ttk.Label(dialog, text="Registration:").grid(row=0, column=0, sticky="w", padx=8, pady=6)
+    ttk.Label(dialog, text="Alinhamento:").grid(row=0, column=0, sticky="w", padx=8, pady=6)
     registration_var = tk.StringVar(value=list(registration_options.keys())[0])
     ttk.Combobox(
         dialog, textvariable=registration_var, values=list(registration_options.keys()), state="readonly", width=35
@@ -250,7 +250,7 @@ def open_model3d_popup(parent, case_id, process_number, on_saved):
         link = selected_relative_path["value"]
 
         if registration_id is None or operator_id is None:
-            messagebox.showwarning("Adicionar Modelo 3D", "Escolhe uma registration e um operador.")
+            messagebox.showwarning("Adicionar Modelo 3D", "Escolhe um alinhamento e um operador.")
             return
 
         if not link:
@@ -272,21 +272,21 @@ def open_model3d_popup(parent, case_id, process_number, on_saved):
 def open_registration_popup(parent, case_id, process_number, session_user_id, on_saved):
     ct_rows = get_available_ct_for_registration(case_id)
     if not ct_rows:
-        messagebox.showwarning("Adicionar Registration", "Este caso ainda não tem nenhum CT.")
+        messagebox.showwarning("Adicionar Alinhamento", "Este caso ainda não tem nenhum CT.")
         return
 
     scan_rows = get_available_scan_for_registration(case_id)
     if not scan_rows:
-        messagebox.showwarning("Adicionar Registration", "Este caso ainda não tem nenhum Scan.")
+        messagebox.showwarning("Adicionar Alinhamento", "Este caso ainda não tem nenhum Scan.")
         return
 
     operator_id = get_or_create_operator_for_user(session_user_id)
     if operator_id is None:
-        messagebox.showerror("Adicionar Registration", "Não foi possível identificar o operador da sessão.")
+        messagebox.showerror("Adicionar Alinhamento", "Não foi possível identificar o operador da sessão.")
         return
 
     dialog = tk.Toplevel(parent)
-    dialog.title("Adicionar Registration")
+    dialog.title("Adicionar Alinhamento")
     dialog.transient(parent)
     dialog.grab_set()
 
@@ -316,14 +316,14 @@ def open_registration_popup(parent, case_id, process_number, session_user_id, on
         scan_id = scan_options.get(scan_var.get())
 
         if ct_id is None or scan_id is None:
-            messagebox.showwarning("Adicionar Registration", "Escolhe um CT e um Scan.")
+            messagebox.showwarning("Adicionar Alinhamento", "Escolhe um CT e um Scan.")
             return
 
         registration_date = date.today().strftime("%Y-%m-%d")
 
         ok, error_message = insert_registration(ct_id, scan_id, operator_id, registration_date, case_id, process_number)
         if not ok:
-            messagebox.showerror("Adicionar Registration", error_message)
+            messagebox.showerror("Adicionar Alinhamento", error_message)
             return
         
         dialog.destroy()

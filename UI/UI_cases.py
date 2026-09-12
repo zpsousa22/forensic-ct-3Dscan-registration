@@ -201,7 +201,7 @@ def show_cases_page(parent, user_id):
     ttk.Label(date_frame, text="/").pack(side="left", padx=3)
     combo_year.pack(side="left")
 
-    ttk.Label(form_frame, text="Status:").grid(row=7, column=0, padx=8, pady=8, sticky="w")
+    ttk.Label(form_frame, text="Estado:").grid(row=7, column=0, padx=8, pady=8, sticky="w")
     combo_status = ttk.Combobox(
         form_frame,
         values=["Ativo", "Inativo"],

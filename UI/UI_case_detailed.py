@@ -45,7 +45,7 @@ class CaseDetailedView:
         header.pack(fill="x", pady=(0, 8))
 
         ttk.Label(header, textvariable=self.header_var, font=("Arial", 13, "bold")).pack(side="left")
-        ttk.Button(header, text="Voltar a Lista", command=self._go_back).pack(side="right")
+        ttk.Button(header, text="Voltar à Lista", command=self._go_back).pack(side="right")
 
         content = ttk.Frame(self.frame)
         content.pack(fill="both", expand=True)
@@ -56,7 +56,7 @@ class CaseDetailedView:
         content.grid_columnconfigure(1, weight=1)
         content.grid_columnconfigure(2, weight=1)
 
-        info_frame = ttk.LabelFrame(content, text="Informacoes do Caso", padding=10)
+        info_frame = ttk.LabelFrame(content, text="Informações do Caso", padding=10)
         info_frame.grid(row=0, column=0, rowspan=2, sticky="nsew", padx=(0, 6), pady=0)
 
         self._build_info_panel(info_frame)
@@ -76,14 +76,14 @@ class CaseDetailedView:
         )
         self.ct_view_button.pack(side="right", padx=(0, 6))
 
-        self.registration_frame = ttk.LabelFrame(content, text="Registos", padding=10)
+        self.registration_frame = ttk.LabelFrame(content, text="Alinhamentos", padding=10)
         self.registration_frame.grid(row=1, column=1, sticky="nsew", padx=(6, 6), pady=(6, 0))
 
         #Botões Registration: Visualizar + Adicionar
         registration_buttons_row = ttk.Frame(self.registration_frame)
         registration_buttons_row.pack(side="top", fill="x", pady=(0, 6))
         self.registration_add_button = ttk.Button(
-            registration_buttons_row, text="+ Adicionar Registration", command=self._open_add_registration_dialog
+            registration_buttons_row, text="+ Adicionar Alinhamento", command=self._open_add_registration_dialog
         )
         self.registration_add_button.pack(side="right")
         self.registration_view_button = ttk.Button(
@@ -212,7 +212,7 @@ class CaseDetailedView:
         table = ttk.Treeview(parent, columns=columns, show="headings", height=6, selectmode="browse")
         table.heading("date", text="Data")
         table.heading("operator", text="Operador")
-        table.heading("reference", text="Referencia")
+        table.heading("reference", text="Referência")
 
         table.column("date", width=120, anchor="center", stretch=True)
         table.column("operator", width=150, anchor="w", stretch=True)
@@ -312,7 +312,7 @@ class CaseDetailedView:
         process_number = self.fields["process_number"].get().strip()
         def on_saved():
             self._load_registration_rows()
-            show_success(self.frame, "A registration foi guardada com sucesso.")
+            show_success(self.frame, "O alinhamento foi guardado com sucesso.")
         open_registration_popup(self.frame, self.case_id, process_number, self.session_user_id, on_saved)
 
     def _open_add_ct_dialog(self):
