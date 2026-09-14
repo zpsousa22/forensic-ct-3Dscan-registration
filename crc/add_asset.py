@@ -55,7 +55,7 @@ def copy_image_to_assets(source_image_path, case_id, process_number, media_type)
 
     # Gera um nome de ficheiro consistente (caso + tipo + data/hora), mantendo a extensão original
     _, extension = os.path.splitext(source_image_path)
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    timestamp = datetime.now().strftime("%d-%m-%Y")
     generated_filename = f"caso{case_id}_{media_type}_{timestamp}{extension}"
 
     destination_path = os.path.join(destination_dir, generated_filename)

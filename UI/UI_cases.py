@@ -7,6 +7,7 @@ from crc.cases import get_all_cases, insert_case
 from crc.permissions import can
 from UI.UI_popups import show_success
 from UI.UI_case_detailed import CaseDetailedView
+from UI.UI_theme import COLOR_TEXT_MUTED, FONT_TITLE, FONT_SUBTITLE, FONT_CAPTION
 from UI.UI_utils import apply_zebra_tags, build_scrollable_frame, zebra_tag, is_valid_age, DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS
 
 SEX_OPTIONS = ["Masculino", "Feminino"]
@@ -24,7 +25,7 @@ def show_cases_page(parent, user_id):
     ttk.Label(
         scrollable_frame,
         text="Gestão de Processos",
-        font=("Arial", 14, "bold")
+        font=FONT_TITLE
     ).pack(anchor="w", pady=(0, 10))
 
     list_page = ttk.Frame(scrollable_frame)
@@ -54,6 +55,8 @@ def show_cases_page(parent, user_id):
     search_var = tk.StringVar()
     entry_search = ttk.Entry(search_controls, textvariable=search_var, width=36)
     entry_search.pack(side="left")
+    results_count_var = tk.StringVar(value="")
+    ttk.Label(search_controls, textvariable=results_count_var, foreground=COLOR_TEXT_MUTED).pack(side="left", padx=(10, 0))
 
     def open_form_page():
         clear_form()
@@ -109,6 +112,13 @@ def show_cases_page(parent, user_id):
     scrollbar_table.grid(row=0, column=1, sticky="ns")
     scrollbar_table_x.grid(row=1, column=0, sticky="ew")
 
+    empty_state_label = ttk.Label(
+        table_frame,
+        text="Ainda não há casos registados.",
+        foreground=COLOR_TEXT_MUTED,
+        font=FONT_CAPTION,
+    )
+
     # FORMULÁRIO
     form_content = ttk.Frame(form_page)
     form_content.pack(fill="both", expand=True)
@@ -120,7 +130,7 @@ def show_cases_page(parent, user_id):
     ttk.Label(
         form_header,
         text="Novo Caso",
-        font=("Arial", 11, "bold")
+        font=FONT_SUBTITLE
     ).pack(side="left")
 
     def open_list_page():
@@ -285,7 +295,18 @@ def show_cases_page(parent, user_id):
                 ),
                 tags=(row_tag,)
             )
+        count = len(rows)
+        results_count_var.set(f"{count} resultado{'s' if count != 1 else ''} encontrado{'s' if count != 1 else ''}")
 
+        if count == 0:
+            if search_var.get().strip():
+                empty_state_label.configure(text="Nenhum caso encontrado para a pesquisa.")
+            else:
+                empty_state_label.configure(text="Ainda não há casos registados.")
+            empty_state_label.place(relx=0.5, rely=0.4, anchor="center")
+        else:
+            empty_state_label.place_forget()
+            
     def matches_filter(row, query):
         if not query:
             return True

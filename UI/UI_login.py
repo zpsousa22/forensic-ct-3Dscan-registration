@@ -1,6 +1,7 @@
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import messagebox, ttk
 from auth import auth
+from UI.UI_theme import apply_theme
 
 def login():
 
@@ -50,17 +51,19 @@ def login():
 
     # janela
     root = tk.Tk()
+    apply_theme(root)
     root.title("Login")
-    root.geometry("300x200")
+    root.geometry("320x260")
 
-    # user_id
-    tk.Label(root, text="ID de Utilizador").pack(pady=5)
-    entry_user = tk.Entry(root)
+    container = ttk.Frame(root, padding=20)
+    container.pack(fill="both", expand=True)
+
+    ttk.Label(container, text="ID de Utilizador").pack(pady=5)
+    entry_user = ttk.Entry(container)
     entry_user.pack(pady=5)
 
-    # password
-    tk.Label(root, text="Password").pack(pady=5)
-    entry_pass = tk.Entry(root, show="*")
+    ttk.Label(container, text="Password").pack(pady=5)
+    entry_pass = ttk.Entry(container, show="*")
     entry_pass.pack(pady=5)
 
     def demo_login_admin():
@@ -85,11 +88,13 @@ def login():
         attempt_login()
 
     # botões
-    buttons_frame = tk.Frame(root)
-    buttons_frame.pack(pady=10)
-    
-    tk.Button(buttons_frame, text="Login", command=attempt_login).pack(side="left", padx=5)
-    tk.Button(buttons_frame, text="Login Admin", command=demo_login_admin).pack(side="left", padx=5)
-    tk.Button(buttons_frame, text="Login Consultor", command=demo_login_consultor).pack(side="left", padx=5)
-    tk.Button(buttons_frame, text="Login Técnico", command=demo_login_tecnico).pack(side="left", padx=5)
+    ttk.Button(container, text="Login", command=attempt_login).pack(pady=(15, 5), fill="x")
+
+    demo_frame = ttk.Frame(container)
+    demo_frame.pack(pady=5)
+
+    ttk.Button(demo_frame, text="Login Admin", command=demo_login_admin).pack(side="left", padx=3)
+    ttk.Button(demo_frame, text="Login Consultor", command=demo_login_consultor).pack(side="left", padx=3)
+    ttk.Button(demo_frame, text="Login Técnico", command=demo_login_tecnico).pack(side="left", padx=3)
+
     root.mainloop()

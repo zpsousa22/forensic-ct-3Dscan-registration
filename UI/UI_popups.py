@@ -9,6 +9,7 @@ from crc.users import change_own_password
 from crc.cases import get_all_cases
 from crc.case_detailed import insert_asset_with_media
 from UI.UI_utils import DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS, is_valid_password
+from UI.UI_theme import FONT_BODY
 
 #Funções de pop-ups para gestão de operadores
 def open_new_operator_dialog(parent, on_created):
@@ -339,7 +340,7 @@ def show_success(parent, message, title="Ação concluída com sucesso"):
     dialog.grab_set()
 
     tk.Label(
-        dialog, text=message, fg="#1a7f37", font=("Arial", 10, "bold"),
+        dialog, text=message, fg="#1a7f37", font=(FONT_BODY[0], FONT_BODY[1], "bold"),
         wraplength=280, justify="left", padx=20, pady=15
     ).pack()
 

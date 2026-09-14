@@ -12,8 +12,8 @@ ROLE_ADMIN = "admin"
 # importa a capitalização exata usada aqui nem a guardada na BD.
 PERMISSIONS = {
     "ver_casos": [ROLE_TECNICO, ROLE_CONSULTOR, ROLE_ADMIN],
-    "criar_editar_casos": [ROLE_TECNICO, ROLE_ADMIN],
-    "fechar_apagar_casos": [ROLE_ADMIN],
+    "casos_criar_editar": [ROLE_TECNICO, ROLE_ADMIN],
+    "casos_fechar_apagar": [ROLE_ADMIN],
     "assets_editar": [ROLE_TECNICO, ROLE_ADMIN],
     "visualizador_usar": [ROLE_TECNICO, ROLE_CONSULTOR, ROLE_ADMIN],
     "utilizadores_gerir": [ROLE_ADMIN],

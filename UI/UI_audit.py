@@ -6,6 +6,7 @@ from crc.audit import get_audit_events
 from crc.cases import get_all_cases
 from crc.operator import get_all_users_basic
 from UI.UI_utils import apply_zebra_tags, build_scrollable_frame, zebra_tag, DAY_OPTIONS, MONTH_OPTIONS
+from UI.UI_theme import FONT_TITLE
 YEAR_OPTIONS = [str(year) for year in range(2026, date.today().year + 1)]
 
 
@@ -15,7 +16,7 @@ def show_audit_page(parent):
     ttk.Label(
         scrollable_frame,
         text="Auditoria",
-        font=("Arial", 14, "bold")
+        font=FONT_TITLE
     ).pack(anchor="w", pady=(0, 10))
 
     filters_frame = ttk.LabelFrame(scrollable_frame, text="Filtros", padding=10)

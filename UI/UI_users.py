@@ -3,6 +3,7 @@ from tkinter import ttk, messagebox
 
 from crc.users import get_all_users, insert_user, update_user
 from crc.operator import get_all_operators
+from UI.UI_theme import COLOR_TEXT_MUTED, FONT_TITLE, FONT_SUBTITLE, FONT_CAPTION
 from UI.UI_popups import open_new_operator_dialog, show_success
 from UI.UI_utils import apply_zebra_tags, build_scrollable_frame, zebra_tag, is_valid_length, is_valid_password
 
@@ -26,7 +27,7 @@ def show_users_page(parent):
     ttk.Label(
         top_header,
         textvariable=title_var,
-        font=("Arial", 14, "bold")
+        font=FONT_TITLE
     ).pack(side="left")
 
     toggle_button = ttk.Button(top_header, text="Ver Operadores")
@@ -63,7 +64,7 @@ def show_users_page(parent):
     ttk.Label(
         table_header,
         text="Lista de Utilizadores",
-        font=("Arial", 11, "bold")
+        font=FONT_SUBTITLE
     ).pack(side="left")
 
     search_frame = ttk.Frame(table_header)
@@ -73,6 +74,8 @@ def show_users_page(parent):
     search_var = tk.StringVar(value="")
     entry_search = ttk.Entry(search_frame, textvariable=search_var, width=30)
     entry_search.pack(side="left")
+    results_count_var = tk.StringVar(value="")
+    ttk.Label(search_frame, textvariable=results_count_var, foreground=COLOR_TEXT_MUTED).pack(side="left", padx=(10, 0))
 
     table_frame = ttk.Frame(list_frame)
     table_frame.pack(fill="both", expand=True)
@@ -96,6 +99,13 @@ def show_users_page(parent):
 
     users_table.pack(side="left", fill="both", expand=True)
     scrollbar_table.pack(side="right", fill="y")
+
+    empty_state_label = ttk.Label(
+        table_frame,
+        text="Ainda não há utilizadores registados.",
+        foreground=COLOR_TEXT_MUTED,
+        font=FONT_CAPTION,
+    )
 
     form_frame = ttk.LabelFrame(main_frame, text="Formulário", padding=15)
     form_frame.grid(row=0, column=1, sticky="nsew")
@@ -236,7 +246,18 @@ def show_users_page(parent):
                 values=(user_id, name, role, status_text),
                 tags=(row_tag,)
             )
+        count = len(rows)
+        results_count_var.set(f"{count} resultado{'s' if count != 1 else ''} encontrado{'s' if count != 1 else ''}")
 
+        if count == 0:
+            if search_var.get().strip():
+                empty_state_label.configure(text="Nenhum utilizador encontrado para a pesquisa.")
+            else:
+                empty_state_label.configure(text="Ainda não há utilizadores registados.")
+            empty_state_label.place(relx=0.5, rely=0.4, anchor="center")
+        else:
+            empty_state_label.place_forget()
+        
     def on_select_user(_event):
         selected = users_table.selection()
         if not selected:
@@ -352,7 +373,7 @@ def show_users_page(parent):
     ttk.Label(
         operators_header,
         text="Lista de Operadores",
-        font=("Arial", 11, "bold")
+        font=FONT_SUBTITLE
     ).pack(side="left")
 
     def refresh_operators():
@@ -370,6 +391,10 @@ def show_users_page(parent):
                 values=(operator_id, name, "-" if user_id is None else user_id),
                 tags=(row_tag,)
             )
+        if len(rows) == 0:
+            operators_empty_label.place(relx=0.5, rely=0.4, anchor="center")
+        else:
+            operators_empty_label.place_forget()
 
     def open_new_operator():
         open_new_operator_dialog(parent, lambda _name: refresh_operators())
@@ -397,6 +422,12 @@ def show_users_page(parent):
     operators_table.pack(side="left", fill="both", expand=True)
     operators_scrollbar.pack(side="right", fill="y")
 
+    operators_empty_label = ttk.Label(
+        operators_table_frame,
+        text="Ainda não há operadores registados.",
+        foreground=COLOR_TEXT_MUTED,
+        font=FONT_CAPTION,
+    )
 
     # Alternar entre os dois blocos de gestão (utilizadores e operadores)
     current_view = {"mode": "users"}

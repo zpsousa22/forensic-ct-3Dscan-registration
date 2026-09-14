@@ -1,8 +1,8 @@
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
-
 from UI.UI_popups import open_exam_popup, show_success, open_change_password_popup
 from UI.UI_users import show_users_page
+from UI.UI_theme import COLOR_SURFACE, COLOR_PRIMARY_LIGHT, COLOR_BORDER, COLOR_TEXT, COLOR_TEXT_MUTED, FONT_TITLE, FONT_SUBTITLE, FONT_BODY
 from UI.UI_cases import show_cases_page
 from UI.UI_audit import show_audit_page
 from crc.permissions import can
@@ -12,6 +12,8 @@ def run_menu(user):
     user_id, role, status = user
 
     root = tk.Tk()
+    from UI.UI_theme import apply_theme
+    apply_theme(root)
     root.title("Menu Principal")
     root.geometry("1000x600")
     root.minsize(900, 550)
@@ -23,7 +25,7 @@ def run_menu(user):
     ttk.Label(
         top_frame,
         text=f"Utilizador: {user_id} | Role: {role}",
-        font=("Arial", 11, "bold")
+        font=FONT_SUBTITLE
     ).pack(side="left")
 
     def logout():
@@ -66,7 +68,7 @@ def run_menu(user):
         title_label = tk.Label(
             card,
             text=title,
-            font=("Arial", 12, "bold"),
+            font=FONT_SUBTITLE,
             bg=normal_bg,
             anchor="w",
             justify="left"
@@ -76,7 +78,7 @@ def run_menu(user):
         desc_label = tk.Label(
             card,
             text=description,
-            font=("Arial", 10),
+            font=FONT_BODY,
             bg=normal_bg,
             fg="#374151",
             anchor="w",
@@ -111,13 +113,13 @@ def run_menu(user):
         ttk.Label(
             content_frame,
             text="Home",
-            font=("Arial", 16, "bold")
+            font=FONT_TITLE
         ).pack(anchor="w", pady=(0, 6))
 
         ttk.Label(
             content_frame,
             text="Escolhe uma ação rápida para continuar.",
-            font=("Arial", 10),
+            font=FONT_BODY,
             foreground="#4b5563"
         ).pack(anchor="w", pady=(0, 16))
 
@@ -187,12 +189,31 @@ def run_menu(user):
         clear_content()
         show_audit_page(content_frame)
 
-    ttk.Button(nav_frame, text="Home", command=show_home).pack(side="left", padx=5)
+    #Botões da NavBar
+    nav_buttons = {}
+
+    def set_active_nav(name):
+        for btn_name, btn in nav_buttons.items():
+            btn.configure(style="NavActive.TButton" if btn_name == name else "Nav.TButton")
+
+    nav_buttons["home"] = ttk.Button(nav_frame, text="Home", style="Nav.TButton",
+                                      command=lambda: (show_home(), set_active_nav("home")))
+    nav_buttons["home"].pack(side="left", padx=5)
+
     if can(role, "utilizadores_gerir"):
-        ttk.Button(nav_frame, text="Users", command=open_users).pack(side="left", padx=5)
-    ttk.Button(nav_frame, text="Cases", command=open_cases).pack(side="left", padx=5)
+        nav_buttons["users"] = ttk.Button(nav_frame, text="Users", style="Nav.TButton",
+                                           command=lambda: (open_users(), set_active_nav("users")))
+        nav_buttons["users"].pack(side="left", padx=5)
+
+    nav_buttons["cases"] = ttk.Button(nav_frame, text="Cases", style="Nav.TButton",
+                                       command=lambda: (open_cases(), set_active_nav("cases")))
+    nav_buttons["cases"].pack(side="left", padx=5)
+
     if can(role, "audit_ver"):
-        ttk.Button(nav_frame, text="Audit", command=open_audit).pack(side="left", padx=5)
+        nav_buttons["audit"] = ttk.Button(nav_frame, text="Audit", style="Nav.TButton",
+                                           command=lambda: (open_audit(), set_active_nav("audit")))
+        nav_buttons["audit"].pack(side="left", padx=5)
 
     show_home()
+    set_active_nav("home")
     root.mainloop()

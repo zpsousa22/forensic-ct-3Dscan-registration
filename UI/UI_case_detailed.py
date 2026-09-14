@@ -7,6 +7,7 @@ from crc.permissions import can
 from crc.registration import get_case_registration_rows
 from UI.UI_popups import open_model3d_popup, open_registration_popup, open_exam_popup, show_success
 from UI.UI_utils import open_file_external, is_valid_age, DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS
+from UI.UI_theme import FONT_SUBTITLE
 
 SEX_OPTIONS = ["Masculino", "Feminino"]
 
@@ -44,27 +45,34 @@ class CaseDetailedView:
         header = ttk.Frame(self.frame)
         header.pack(fill="x", pady=(0, 8))
 
-        ttk.Label(header, textvariable=self.header_var, font=("Arial", 13, "bold")).pack(side="left")
+        ttk.Label(header, textvariable=self.header_var, font=FONT_SUBTITLE).pack(side="left")
         ttk.Button(header, text="Voltar à Lista", command=self._go_back).pack(side="right")
 
         content = ttk.Frame(self.frame)
         content.pack(fill="both", expand=True)
+        content.columnconfigure(0, weight=1)
+        content.columnconfigure(1, weight=2)
+        content.rowconfigure(0, weight=1)
 
-        content.grid_rowconfigure(0, weight=1)
-        content.grid_rowconfigure(1, weight=1)
-        content.grid_columnconfigure(0, weight=1)
-        content.grid_columnconfigure(1, weight=1)
-        content.grid_columnconfigure(2, weight=1)
-
+        # --- Coluna fixa: Informações do Caso ---
         info_frame = ttk.LabelFrame(content, text="Informações do Caso", padding=10)
-        info_frame.grid(row=0, column=0, rowspan=2, sticky="nsew", padx=(0, 6), pady=0)
+        info_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
 
         self._build_info_panel(info_frame)
 
-        self.ct_frame = ttk.LabelFrame(content, text="CT", padding=10)
-        self.ct_frame.grid(row=0, column=1, sticky="nsew", padx=(6, 6), pady=(0, 6))
+        # --- Coluna com separadores: Exames / Alinhamentos / Modelos 3D ---
+        notebook = ttk.Notebook(content)
+        notebook.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
 
-        #Botões CT: Visualizar + Adicionar
+        exams_tab = ttk.Frame(notebook, padding=10)
+        notebook.add(exams_tab, text="Exames")
+        exams_tab.columnconfigure(0, weight=1)
+        exams_tab.columnconfigure(1, weight=1)
+        exams_tab.rowconfigure(0, weight=1)
+
+        self.ct_frame = ttk.LabelFrame(exams_tab, text="CT", padding=10)
+        self.ct_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+
         ct_buttons_row = ttk.Frame(self.ct_frame)
         ct_buttons_row.pack(side="top", fill="x", pady=(0, 6))
         self.ct_add_button = ttk.Button(
@@ -76,25 +84,9 @@ class CaseDetailedView:
         )
         self.ct_view_button.pack(side="right", padx=(0, 6))
 
-        self.registration_frame = ttk.LabelFrame(content, text="Alinhamentos", padding=10)
-        self.registration_frame.grid(row=1, column=1, sticky="nsew", padx=(6, 6), pady=(6, 0))
+        self.scanner_frame = ttk.LabelFrame(exams_tab, text="Scanners 3D", padding=10)
+        self.scanner_frame.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
 
-        #Botões Registration: Visualizar + Adicionar
-        registration_buttons_row = ttk.Frame(self.registration_frame)
-        registration_buttons_row.pack(side="top", fill="x", pady=(0, 6))
-        self.registration_add_button = ttk.Button(
-            registration_buttons_row, text="+ Adicionar Alinhamento", command=self._open_add_registration_dialog
-        )
-        self.registration_add_button.pack(side="right")
-        self.registration_view_button = ttk.Button(
-            registration_buttons_row, text="Visualizar", command=self._view_selected_registration
-        )
-        self.registration_view_button.pack(side="right", padx=(0, 6))
-
-        self.scanner_frame = ttk.LabelFrame(content, text="Scanners 3D", padding=10)
-        self.scanner_frame.grid(row=0, column=2, sticky="nsew", padx=(6, 0), pady=(0, 6))
-
-        #Botões Scan: Visualizar + Adicionar
         scan_buttons_row = ttk.Frame(self.scanner_frame)
         scan_buttons_row.pack(side="top", fill="x", pady=(0, 6))
         self.scan_add_button = ttk.Button(
@@ -106,10 +98,29 @@ class CaseDetailedView:
         )
         self.scan_view_button.pack(side="right", padx=(0, 6))
 
-        self.model_frame = ttk.LabelFrame(content, text="Modelos 3D", padding=10)
-        self.model_frame.grid(row=1, column=2, sticky="nsew", padx=(6, 0), pady=(6, 0))
+        registration_tab = ttk.Frame(notebook, padding=10)
+        notebook.add(registration_tab, text="Alinhamentos")
 
-        #Botões Modelo 3D: Visualizar + Adicionar
+        self.registration_frame = ttk.LabelFrame(registration_tab, text="Alinhamentos", padding=10)
+        self.registration_frame.pack(fill="both", expand=True)
+
+        registration_buttons_row = ttk.Frame(self.registration_frame)
+        registration_buttons_row.pack(side="top", fill="x", pady=(0, 6))
+        self.registration_add_button = ttk.Button(
+            registration_buttons_row, text="+ Adicionar Alinhamento", command=self._open_add_registration_dialog
+        )
+        self.registration_add_button.pack(side="right")
+        self.registration_view_button = ttk.Button(
+            registration_buttons_row, text="Visualizar", command=self._view_selected_registration
+        )
+        self.registration_view_button.pack(side="right", padx=(0, 6))
+
+        model_tab = ttk.Frame(notebook, padding=10)
+        notebook.add(model_tab, text="Modelos 3D")
+
+        self.model_frame = ttk.LabelFrame(model_tab, text="Modelos 3D", padding=10)
+        self.model_frame.pack(fill="both", expand=True)
+
         model_buttons_row = ttk.Frame(self.model_frame)
         model_buttons_row.pack(side="top", fill="x", pady=(0, 6))
         self.model_add_button = ttk.Button(
@@ -133,7 +144,7 @@ class CaseDetailedView:
         self.ct_table = self._create_media_table(self.ct_frame)
         self.registration_table = self._create_media_table(self.registration_frame)
         self.model_table = self._create_media_table(self.model_frame)
-
+        
     def _build_info_panel(self, parent):
         labels = [
             ("Utilizador que registou:", "user_id"),
