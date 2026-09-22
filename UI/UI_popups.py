@@ -10,6 +10,7 @@ from crc.cases import get_all_cases
 from crc.case_detailed import insert_asset_with_media
 from UI.UI_utils import DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS, is_valid_password
 from UI.UI_theme import FONT_BODY
+from UI.UI_protocol_checks import ProtocolChecksFrame
 
 #Funções de pop-ups para gestão de operadores
 def open_new_operator_dialog(parent, on_created):
@@ -27,7 +28,9 @@ def open_new_operator_dialog(parent, on_created):
 
     combo_user = ttk.Combobox(dialog, state="disabled", width=26)
     users = get_all_users_basic()
-    user_map = {f"{name} (ID {user_id})": user_id for user_id, name in users}
+    linked_user_ids = {user_id for _operator_id, _name, user_id in get_all_operators() if user_id is not None}
+    available_users = [(user_id, name) for user_id, name in users if user_id not in linked_user_ids]
+    user_map = {f"{name} (ID {user_id})": user_id for user_id, name in available_users}
     combo_user["values"] = list(user_map.keys())
 
     def on_toggle_account():
@@ -81,7 +84,7 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
     dialog.transient(parent)
     dialog.grab_set()
 
-    operator_options = {name: operator_id for operator_id, name, user_id in operators}
+    operator_options = {f"{name} (ID {operator_id})": operator_id for operator_id, name, user_id in operators}
     # Tipo -> valor que insert_asset_with_media espera ("ct"/"scan"); o texto do dropdown ("CT"/"Scan") já bate certo com o nome da subpasta
     type_options = {"CT": "ct", "Scan": "scan"}
 
@@ -102,9 +105,10 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
     ttk.Label(dialog, text="Tipo:").grid(row=1, column=0, sticky="w", padx=8, pady=6)
     if locked_type is None:
         type_var = tk.StringVar(value=list(type_options.keys())[0])
-        ttk.Combobox(
+        type_combo = ttk.Combobox(
             dialog, textvariable=type_var, values=list(type_options.keys()), state="readonly", width=35
-        ).grid(row=1, column=1, padx=8, pady=6)
+        )
+        type_combo.grid(row=1, column=1, padx=8, pady=6)
     else:
         type_var = tk.StringVar(value=locked_type)
         ttk.Label(dialog, text=locked_type).grid(row=1, column=1, sticky="w", padx=8, pady=6)
@@ -151,6 +155,16 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
         row=5, column=1, sticky="w", padx=8, pady=(0, 6)
     )
 
+        # Perguntas do protocolo — mudam consoante seja CT ou Scan
+    checks_frame = ProtocolChecksFrame(dialog, type_options[type_var.get()])
+    checks_frame.grid(row=6, column=0, columnspan=2, sticky="ew", padx=8, pady=(8, 4))
+
+    # Se o tipo não estiver fixo, trocar de CT para Scan troca também as perguntas
+    if locked_type is None:
+        def on_type_changed(_event=None):
+            checks_frame.rebuild(type_options[type_var.get()])
+        type_combo.bind("<<ComboboxSelected>>", on_type_changed)
+
     def save():
         case_id, process_number = case_options.get(case_var.get(), (None, None))
         operator_id = operator_options.get(operator_var.get())
@@ -167,7 +181,9 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
 
         exam_date = f"{year_var.get()}-{month_var.get()}-{day_var.get()}"
 
-        ok, error_message = insert_asset_with_media(case_id, operator_id, exam_date, link, media_type)
+        ok, error_message = insert_asset_with_media(
+            case_id, operator_id, exam_date, link, media_type, checks_frame.get_values()
+        )
         if not ok:
             messagebox.showerror("Adicionar Imagem/Exame", error_message)
             return
@@ -175,7 +191,7 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
         dialog.destroy()
         on_saved()
 
-    ttk.Button(dialog, text="Guardar", command=save).grid(row=6, column=0, columnspan=2, pady=(10, 8))
+    ttk.Button(dialog, text="Guardar", command=save).grid(row=7, column=0, columnspan=2, pady=(10, 8))
 
 def open_model3d_popup(parent, case_id, process_number, on_saved):
     registrations = get_case_registrations_for_model(case_id)
@@ -197,7 +213,7 @@ def open_model3d_popup(parent, case_id, process_number, on_saved):
         f"#{reg_id} - {reg_date} - {operator_name}": reg_id
         for reg_id, reg_date, operator_name, reg_link in registrations
     }
-    operator_options = {name: operator_id for operator_id, name, user_id in operators}
+    operator_options = {f"{name} (ID {operator_id})": operator_id for operator_id, name, user_id in operators}
     
     ttk.Label(dialog, text="Alinhamento:").grid(row=0, column=0, sticky="w", padx=8, pady=6)
     registration_var = tk.StringVar(value=list(registration_options.keys())[0])

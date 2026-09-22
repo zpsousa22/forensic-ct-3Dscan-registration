@@ -112,7 +112,7 @@ def run_menu(user):
 
         ttk.Label(
             content_frame,
-            text="Home",
+            text="Início",
             font=FONT_TITLE
         ).pack(anchor="w", pady=(0, 6))
 
@@ -196,21 +196,21 @@ def run_menu(user):
         for btn_name, btn in nav_buttons.items():
             btn.configure(style="NavActive.TButton" if btn_name == name else "Nav.TButton")
 
-    nav_buttons["home"] = ttk.Button(nav_frame, text="Home", style="Nav.TButton",
+    nav_buttons["home"] = ttk.Button(nav_frame, text="Início", style="Nav.TButton",
                                       command=lambda: (show_home(), set_active_nav("home")))
     nav_buttons["home"].pack(side="left", padx=5)
 
     if can(role, "utilizadores_gerir"):
-        nav_buttons["users"] = ttk.Button(nav_frame, text="Users", style="Nav.TButton",
+        nav_buttons["users"] = ttk.Button(nav_frame, text="Utilizadores", style="Nav.TButton",
                                            command=lambda: (open_users(), set_active_nav("users")))
         nav_buttons["users"].pack(side="left", padx=5)
 
-    nav_buttons["cases"] = ttk.Button(nav_frame, text="Cases", style="Nav.TButton",
+    nav_buttons["cases"] = ttk.Button(nav_frame, text="Casos", style="Nav.TButton",
                                        command=lambda: (open_cases(), set_active_nav("cases")))
     nav_buttons["cases"].pack(side="left", padx=5)
 
     if can(role, "audit_ver"):
-        nav_buttons["audit"] = ttk.Button(nav_frame, text="Audit", style="Nav.TButton",
+        nav_buttons["audit"] = ttk.Button(nav_frame, text="Auditoria", style="Nav.TButton",
                                            command=lambda: (open_audit(), set_active_nav("audit")))
         nav_buttons["audit"].pack(side="left", padx=5)
 

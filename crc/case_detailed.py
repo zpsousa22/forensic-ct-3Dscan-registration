@@ -3,6 +3,8 @@ import re
 from auth import get_current_user, get_current_role
 from crc.audit import log_audit_event
 from crc.permissions import can
+from datetime import datetime
+from crc.protocol_checks import validate_answers, to_columns, label_for, OBS_PREFIX
 from config import get_connection
 from crc.utils import to_db_status, CASE_TABLE, ASSET_TABLE, CT_TABLE, SCAN_TABLE, REGISTRATION_TABLE, MODEL_3D_TABLE, OPERATOR_TABLE
 
@@ -251,7 +253,10 @@ def get_case_model_rows(case_id):
         conn.close()
 
 #Função que permite adicionar um asset ao sistema, com a respetiva linha de CT/Scan/Report
-def insert_asset_with_media(case_id, operator_id, date, link, media_type):
+# `answers` são as respostas ao protocolo: {codigo: {"resposta": "sim"/"nao"/"", "nota": texto}}.
+# Só se aplica a ct/scan. Fica opcional enquanto os pop-ups não estiverem todos
+# atualizados; quando estiverem, passa a obrigatória.
+def insert_asset_with_media(case_id, operator_id, date, link, media_type, answers=None):
     if not can(get_current_role(), "assets_editar"):
         return False, "Não tens permissão para adicionar exames/assets."
 
@@ -265,18 +270,29 @@ def insert_asset_with_media(case_id, operator_id, date, link, media_type):
     if child_table is None:
         return False, "Tipo de exame inválido."
 
+    # Respostas ao protocolo — valida antes de abrir sequer a ligação à BD
+    obs_columns = {}
+    if media_type in ("ct", "scan") and answers is not None:
+        ok, erro = validate_answers(media_type, answers)
+        if not ok:
+            return False, erro
+        obs_columns = to_columns(media_type, answers)
+
     conn = get_connection()
     if conn is None:
         return False, "Não foi possível ligar à base de dados."
 
     cursor = conn.cursor()
     try:
+        # Só marca a data de preenchimento se houve mesmo respostas
+        checks_filled_at = datetime.now() if obs_columns else None
+
         cursor.execute(
             f"""
-                INSERT INTO `{ASSET_TABLE}` (case_id, operator_id, date)
-                VALUES (%s, %s, %s)
+                INSERT INTO `{ASSET_TABLE}` (case_id, operator_id, date, checks_filled_at)
+                VALUES (%s, %s, %s, %s)
             """,
-            (case_id, operator_id, date),
+            (case_id, operator_id, date, checks_filled_at),
         )
         asset_id = cursor.lastrowid  # ID gerado pelo MySQL, necessário para ligar o CT/Scan/Report a este asset
 
@@ -290,16 +306,31 @@ def insert_asset_with_media(case_id, operator_id, date, link, media_type):
                 (asset_id, operator_id, link),
             )
         else:
+            # As colunas obs_* vêm do catálogo em protocol_checks.py, não do utilizador,
+            # por isso podem ir no texto da query; os valores continuam em parâmetros.
+            colunas = ["asset_id", "link"] + list(obs_columns.keys())
+            valores = [asset_id, link] + list(obs_columns.values())
+            nomes = ", ".join(f"`{c}`" for c in colunas)
+            marcadores = ", ".join(["%s"] * len(colunas))
             cursor.execute(
-                f"""
-                    INSERT INTO `{child_table}` (asset_id, link)
-                    VALUES (%s, %s)
-                """,
-                (asset_id, link),
+                f"INSERT INTO `{child_table}` ({nomes}) VALUES ({marcadores})",
+                tuple(valores),
             )
 
         conn.commit()
-        log_audit_event(get_current_user(), case_id, f"{media_type.upper()} adicionado", asset_id=asset_id)
+
+        # No audit fica registado que perguntas do protocolo ficaram em "Sim",
+        # mas nunca o texto das notas
+        desvios = [
+            label_for(coluna[len(OBS_PREFIX):])
+            for coluna, valor in obs_columns.items()
+            if valor
+        ]
+        descricao = f"{media_type.upper()} adicionado"
+        if desvios:
+            descricao += f" — desvios ao protocolo: {'; '.join(desvios)}"
+        log_audit_event(get_current_user(), case_id, descricao, asset_id=asset_id)
+
         return True, None
     except mysql.connector.errors.IntegrityError as e:
         conn.rollback()
@@ -313,6 +344,13 @@ def insert_asset_with_media(case_id, operator_id, date, link, media_type):
         campo = match.group(1) if match else "um dos campos"
         print("Erro de dados ao inserir asset+media:", e)
         return False, f"O campo '{campo}' é demasiado longo ou inválido."
+    except mysql.connector.errors.DatabaseError as e:
+        conn.rollback()
+        # 3819 = CHECK violado: alguma nota do protocolo ficou vazia ou só com espaços
+        if getattr(e, "errno", None) == 3819:
+            return False, "Uma das notas do protocolo ficou vazia. Escreve a justificação."
+        print("Erro de base de dados ao inserir asset+media:", e)
+        return False, "Erro ao guardar o exame."
     except Exception as e:
         conn.rollback()  # desfaz o asset se a segunda inserção falhar, nunca fica órfão
         print("Erro ao inserir asset+media:", e)

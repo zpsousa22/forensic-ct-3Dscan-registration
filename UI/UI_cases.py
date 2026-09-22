@@ -94,8 +94,8 @@ def show_cases_page(parent, user_id):
     cases_table.column("user_id", width=150, anchor="center", stretch=False)
     cases_table.column("age", width=70, anchor="center", stretch=False)
     cases_table.column("sex", width=80, anchor="center", stretch=False)
-    cases_table.column("health_conditions", width=220, anchor="w", stretch=False)
-    cases_table.column("probable_cause", width=220, anchor="w", stretch=False)
+    cases_table.column("health_conditions", width=220, anchor="w", stretch=True)
+    cases_table.column("probable_cause", width=220, anchor="w", stretch=True)
     cases_table.column("admission_date", width=140, anchor="center", stretch=False)
     cases_table.column("status", width=100, anchor="center", stretch=False)
 
@@ -286,10 +286,10 @@ def show_cases_page(parent, user_id):
                 values=(
                     process_number,
                     user_id,
-                    age,
-                    sex,
-                    health_conditions,
-                    probable_cause,
+                    "-" if age is None else age,
+                    "-" if sex is None else sex,
+                    "-" if health_conditions is None else health_conditions,
+                    "-" if probable_cause is None else probable_cause,
                     admission_date,
                     status_text
                 ),
