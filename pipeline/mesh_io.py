@@ -302,7 +302,7 @@ def ler_scan(caminho_obj):
     vertices = ler_vertices(caminho_obj)
     faces_v, faces_vt, material_da_face = ler_faces(caminho_obj)
 
-    # 5) As verificações que fizeste à mão no último teste.
+    # 5) Verificar que os triângulos não apontam para o vazio nem para fotos que não existem.
     if faces_v.max() >= len(vertices):
         raise MalhaInvalida(f"Há triângulos que apontam para pontos que não existem: {caminho_obj}")
     # Se o maior número usado pelos triângulos for maior que o último ponto,
