@@ -1,0 +1,23 @@
+"""Erros do alinhamento TC <-> scan 3D.
+
+Cada modo de falha tem a sua classe. Assim a interface consegue dizer
+o que falhou ("o MTL está vazio") em vez de um erro genérico.
+
+Todas herdam de ErroAlinhamento: quem chama o alinhamento pode apanhar
+só esta classe e fica com todos os erros nossos, sem engolir bugs.
+
+Só existem aqui os erros que algum código já usa. Os outros entram
+quando o código que os levanta for escrito.
+"""
+
+
+class ErroAlinhamento(Exception):
+    """Base de todos os erros do alinhamento."""
+
+
+class FicheiroEmFalta(ErroAlinhamento):
+    """Um ficheiro de que dependemos não existe (OBJ, MTL, textura...)."""
+
+
+class MalhaInvalida(ErroAlinhamento):
+    """O ficheiro existe mas o conteúdo não serve (MTL vazio, sem textura...)."""
