@@ -12,7 +12,7 @@ nunca se copiam dados do doente (nome, id...) para lado nenhum
 
 from pathlib import Path
 import numpy as np
-from pipeline.errors import EspacamentoNaoUniforme
+from pipeline.errors import EspacamentoNaoUniforme, SerieInconsistente
 import pydicom
 from pydicom.errors import InvalidDicomError
 # pydicom = a biblioteca que sabe ler ficheiros DICOM.
@@ -133,4 +133,48 @@ def espacamento_entre_cortes(ficheiros, tolerancia_mm=0.01):
         "comprimento_mm": distancia[-1] - distancia[0],
         "min_mm": passos.min(),
         "max_mm": passos.max(),
+        "ficheiros_ordenados": ordenados,
+    }
+
+
+def ler_volume(ficheiros):
+    """Lê os pixels da série e monta o volume 3D em unidades Hounsfield (HU)."""
+    info = espacamento_entre_cortes(ficheiros)
+    ordenados = info["ficheiros_ordenados"]
+    # Aproveita a função anterior: verifica o espaçamento E dá a ordem certa.
+
+    primeiro = pydicom.dcmread(ordenados[0])
+    linhas, colunas = int(primeiro.Rows), int(primeiro.Columns)
+    pixel = [float(x) for x in primeiro.PixelSpacing]
+    # Tamanho da imagem (ex: 512 x 512) e tamanho de cada pixel em mm (ex: 0.9 x 0.9).
+    # Lidos do primeiro corte; os outros têm de ser iguais.
+
+    volume = np.empty((len(ordenados), linhas, colunas), dtype=np.float32)
+    # Reserva o bloco 3D de uma vez: (cortes, linhas, colunas).
+    # float32 = números com casas decimais, 4 bytes cada.
+
+    for i, caminho in enumerate(ordenados):
+        ds = pydicom.dcmread(caminho)
+        # Desta vez SEM stop_before_pixels: lê a imagem também.
+
+        if (int(ds.Rows), int(ds.Columns)) != (linhas, colunas) or [float(x) for x in ds.PixelSpacing] != pixel:
+            raise SerieInconsistente(f"O corte {caminho} tem tamanho ou pixel diferente dos outros")
+
+        declive = float(ds.get("RescaleSlope", 1))
+        intercecao = float(ds.get("RescaleIntercept", 0))
+        volume[i] = ds.pixel_array * declive + intercecao
+        # pixel_array = a imagem do corte (512 x 512 valores crus).
+        # Converte para HU e põe na posição i da pilha.
+        # O declive e a interceção leem-se em CADA corte, porque podem variar.
+
+    return {
+        "hu": volume,
+        "espacamento_mm": (info["espacamento_mm"], pixel[0], pixel[1]),
+        # (entre cortes, entre linhas, entre colunas) — pela mesma ordem do volume.
+        "origem_mm": [float(x) for x in primeiro.ImagePositionPatient],
+        # Onde fica no espaço o canto do primeiro corte.
+        "orientacao": [float(x) for x in primeiro.ImageOrientationPatient],
+        "frame_of_reference": str(primeiro.get("FrameOfReferenceUID", "")),
+        # Código do "sistema de coordenadas" do exame. Séries da mesma
+        # aquisição partilham-no — útil mais tarde.
     }

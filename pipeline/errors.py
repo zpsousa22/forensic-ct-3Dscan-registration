@@ -27,3 +27,6 @@ class UnidadesImpossiveis(ErroAlinhamento):
 
 class EspacamentoNaoUniforme(ErroAlinhamento):
     """A distância entre cortes da TC não é constante (corte em falta, duplicado...)."""
+
+class SerieInconsistente(ErroAlinhamento):
+    """Os cortes da série não têm todos o mesmo tamanho ou tamanho de pixel."""
