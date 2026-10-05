@@ -30,3 +30,6 @@ class EspacamentoNaoUniforme(ErroAlinhamento):
 
 class SerieInconsistente(ErroAlinhamento):
     """Os cortes da série não têm todos o mesmo tamanho ou tamanho de pixel."""
+
+class GantryInclinada(ErroAlinhamento):
+    """Os cortes da TC não estão todos alinhados."""

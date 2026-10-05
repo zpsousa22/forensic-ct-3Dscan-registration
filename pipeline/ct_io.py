@@ -12,7 +12,7 @@ nunca se copiam dados do doente (nome, id...) para lado nenhum
 
 from pathlib import Path
 import numpy as np
-from pipeline.errors import EspacamentoNaoUniforme, SerieInconsistente
+from pipeline.errors import EspacamentoNaoUniforme, SerieInconsistente, GantryInclinada
 import pydicom
 from pydicom.errors import InvalidDicomError
 # pydicom = a biblioteca que sabe ler ficheiros DICOM.
@@ -78,43 +78,45 @@ def listar_series(pasta):
 
     return series   
 
-def posicoes_dos_cortes(ficheiros):
+def posicoes_dos_cortes(ficheiros, tolerancia=1e-4):
     """Lê a posição de cada corte e põe os ficheiros por ordem ao longo da pilha."""
     posicoes = []
     orientacao = None
     for caminho in ficheiros:
         ds = pydicom.dcmread(caminho, stop_before_pixels=True)
         posicoes.append([float(x) for x in ds.ImagePositionPatient])
-        # O canto do corte no espaço (x, y, z) em mm.
+
+        esta = np.array([float(x) for x in ds.ImageOrientationPatient])
         if orientacao is None:
-            orientacao = [float(x) for x in ds.ImageOrientationPatient]
-        # Para onde apontam as linhas e as colunas da imagem. Basta ler do primeiro.
+            orientacao = esta
+        elif np.abs(esta - orientacao).max() > tolerancia:                       
+            raise SerieInconsistente(                                             
+                f"O corte {caminho} tem orientação diferente do primeiro corte"   
+            )                                                                      
+        # Lê a orientação de TODOS os cortes e compara com a do primeiro
+        # A tolerância (0.0001) só serve para ignorar arredondamentos
 
     posicoes = np.array(posicoes)
-    direcao_linhas = np.array(orientacao[:3])
-    direcao_colunas = np.array(orientacao[3:])
-    normal = np.cross(direcao_linhas, direcao_colunas)
-    # A "normal" é a direção perpendicular aos cortes, ou seja, a direção em que a
-    # pilha avança. O produto vetorial (cross) de duas direções da imagem dá-a.
-    # Numa TC normal é simplesmente o eixo z (cabeça-pés).
-
+    normal = np.cross(orientacao[:3], orientacao[3:])
     distancia = posicoes @ normal
-    # Projeta cada posição nessa direção: dá um número por corte,
-    # "quantos mm este corte está ao longo da pilha".
-
     ordem = np.argsort(distancia)
-    # argsort = a ordem que põe as distâncias de menor para maior.
-    return distancia[ordem], [ficheiros[i] for i in ordem]
+    return distancia[ordem], posicoes[ordem], normal, [ficheiros[i] for i in ordem]
+    # Devolve as posições (já ordenadas) e a normal, porque a função seguinte precisa delas para ver a inclinação.
 
 
-def espacamento_entre_cortes(ficheiros, tolerancia_mm=0.01):
-    """Calcula a distância real entre cortes, a partir das posições (nunca da espessura)."""
-    #NUNCA usar o SliceThickness como distância entre cortes. A espessura é
-    #a largura de cada fatia; a distância é de quanto em quanto foram tiradas.
-    #Em reconstruções sobrepostas são diferentes.
-    distancia, ordenados = posicoes_dos_cortes(ficheiros)
+def espacamento_entre_cortes(ficheiros, tolerancia_mm=0.01, angulo_max_graus=0.5):
+    """Calcula a distância real entre cortes, a partir das posições.
+
+    NUNCA usar o SliceThickness como distância entre cortes. A espessura é
+    a largura de cada fatia; a distância é de quanto em quanto foram tiradas.
+    Em reconstruções sobrepostas são diferentes.
+
+    Caso real (TC de teste, série "Corpo Inteiro PM"): SliceThickness = 1.25 mm,
+    distância real = 1.0 mm. Usar a espessura esticava o corpo 25%
+    (1,78 m -> 2,22 m) sem dar erro nenhum.
+    """
+    distancia, posicoes, normal, ordenados = posicoes_dos_cortes(ficheiros)
     passos = np.diff(distancia)
-    # diff = diferença entre cada valor e o seguinte. São os passos entre cortes.
 
     if (passos <= 0).any():
         raise EspacamentoNaoUniforme("Há cortes na mesma posição (duplicados?)")
@@ -125,7 +127,23 @@ def espacamento_entre_cortes(ficheiros, tolerancia_mm=0.01):
             f"Distância entre cortes não é constante: varia entre "
             f"{passos.min():.3f} e {passos.max():.3f} mm"
         )
-    # Todos os passos têm de ser iguais (com 0,01 mm de folga para arredondamentos).
+
+    direcao_pilha = posicoes[-1] - posicoes[0]                                    
+    direcao_pilha = direcao_pilha / np.linalg.norm(direcao_pilha)                 
+    # A direção em que a pilha avança: do primeiro corte para o último.
+    # Dividir pelo comprimento (norm) deixa-a com tamanho 1, só a direção.
+
+    cosseno = abs(direcao_pilha @ normal)                                         
+    angulo = np.degrees(np.arccos(min(cosseno, 1.0)))                             
+    # O ângulo entre as duas direções. Se a pilha está direita, dá 0°.
+    # O min(…, 1.0) protege contra arredondamentos tipo 1.0000000002,
+    # que fariam o arccos dar erro.
+
+    if angulo > angulo_max_graus:                                                 
+        raise GantryInclinada(                                                    
+            f"A pilha de cortes avança inclinada {angulo:.2f} graus em relação "  
+            f"aos cortes (gantry inclinada?)"                                     
+        )                                                                         
 
     return {
         "espacamento_mm": mediana,
@@ -133,6 +151,7 @@ def espacamento_entre_cortes(ficheiros, tolerancia_mm=0.01):
         "comprimento_mm": distancia[-1] - distancia[0],
         "min_mm": passos.min(),
         "max_mm": passos.max(),
+        "inclinacao_graus": angulo,                                               
         "ficheiros_ordenados": ordenados,
     }
 
