@@ -1,0 +1,63 @@
+"""
+exporta a pele da tc para stl, para ver no slicer
+
+uso (a partir da pasta projeto):
+    python -m experiments.export_ct_surface
+    python -m experiments.export_ct_surface --limiar -300 --passo 1
+"""
+import argparse
+import time
+from pathlib import Path
+
+import trimesh
+
+from pipeline.ct_io import listar_series, ler_volume
+from pipeline.surface import extrair_pele, isolar_corpo
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Extrai a pele da TC e grava em STL.")
+    parser.add_argument("--ct", default=r"C:\IML\CT")
+    parser.add_argument("--serie", default="Corpo Inteiro PM")
+    parser.add_argument("--limiar", type=float, default=-500, help="limiar em HU")
+    parser.add_argument("--passo", type=int, default=2, help="1 = detalhe total, 2 = mais leve")
+    parser.add_argument("--pasta_saida", default=r"C:\IML\resultados")
+    parser.add_argument("--sem_mesa", action="store_true", help="remove mesa e saco antes de extrair")
+    args = parser.parse_args()
+
+    
+    sufixo = "_sem_mesa" if args.sem_mesa else ""
+    saida = Path(args.pasta_saida) / f"pele_tc_{args.limiar:.0f}HU_passo{args.passo}{sufixo}.stl"
+    if saida.exists():
+        raise SystemExit(f"Já existe {saida} - não sobrescrevo. Apaga-o à mão se quiseres repetir.")
+    # Regra da especificação: nunca sobrescrever resultados.
+    # O nome leva o limiar e o passo, para saberes sempre como foi feito.
+
+    inicio = time.time()
+    series = listar_series(args.ct)
+    serie = [s for s in series.values() if s["descricao"] == args.serie][0]
+    volume = ler_volume(serie["ficheiros"])
+    print(f"TC lida em {time.time() - inicio:.0f} s")
+
+    if args.sem_mesa:
+        inicio = time.time()
+        volume, info = isolar_corpo(volume, limiar_hu=args.limiar)
+        print(f"Mesa removida em {time.time() - inicio:.0f} s: "
+              f"raio {info['raio_px']} px, {info['cubinhos_removidos']:,} cubinhos removidos")
+
+    inicio = time.time()
+    vertices, faces = extrair_pele(volume, limiar_hu=args.limiar, passo=args.passo)
+    print(f"Pele extraída em {time.time() - inicio:.0f} s: {len(vertices):,} pontos, {len(faces):,} triângulos")
+
+    minimo = vertices.min(axis=0)
+    maximo = vertices.max(axis=0)
+    print(f"Tamanho: {maximo[0]-minimo[0]:.0f} x {maximo[1]-minimo[1]:.0f} x {maximo[2]-minimo[2]:.0f} mm (x, y, z do doente)")
+
+    saida.parent.mkdir(parents=True, exist_ok=True)
+    trimesh.Trimesh(vertices, faces, process=False).export(saida)
+    # process=False = grava os triângulos tal como estão, sem "arrumar" nada às escondidas.
+    print(f"Gravado: {saida} ({saida.stat().st_size / 1e6:.0f} MB)")
+
+
+if __name__ == "__main__":
+    main()
