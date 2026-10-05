@@ -71,6 +71,7 @@ def isolar_corpo(volume, limiar_hu=-500, raio_mm=3.0):
     2. abertura morfológica por corte: apaga o que for mais fino que ~2 x raio
     3. maior peça em 3D = o corpo
     4. devolve ao corpo a borda que a abertura comeu, só onde havia tecido
+    5. enche os buracos interiores (pulmões, gás) para não haver superfícies por dentro
     Tudo o resto passa a -1000 HU (ar).
     """
     hu = volume["hu"]
@@ -105,11 +106,18 @@ def isolar_corpo(volume, limiar_hu=-500, raio_mm=3.0):
     # 4) Devolve a borda comida: cresce o disco outra vez, mas o "& mascara"
     # só deixa crescer para onde antes havia tecido. A pele volta ao sítio.
 
+    cheio = np.empty_like(corpo)
+    for k in range(corpo.shape[0]):
+        cheio[k] = ndimage.binary_fill_holes(corpo[k])
+    buracos = cheio & ~corpo
+    del cheio
+    # 5) Enche os buracos de cada corte (pulmões, traqueia, gás nos intestinos).
+    # "cheio & ~corpo" = o que ficou pintado e antes não era corpo = só os buracos.
+
     corpo = ndimage.binary_dilation(corpo)
     hu_limpo = np.where(corpo, hu, np.float32(-1000))
-    # Mantém os valores reais do corpo + 1 cubinho de margem à volta
-    # (é a margem que o marching cubes usa para pôr a pele no sítio exato);
-    # tudo o resto passa a ar.
+    hu_limpo[buracos] = 0
+    # Nos buracos põe 0 HU (tecido): sem fronteira lá dentro, sem superfície interna.
 
     removidos = int(mascara.sum() - (corpo & mascara).sum())
     novo = dict(volume)
