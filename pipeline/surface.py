@@ -13,35 +13,49 @@ from skimage.measure import marching_cubes
 # skimage = scikit-image, uma das bibliotecas que instalaste na Fase 0.
 
 
-def extrair_pele(volume, limiar_hu=-500, passo=2):
-    """Extrai a superfície onde o volume atravessa o limiar. Devolve (vértices, faces)."""
+def extrair_pele(volume, limiar_hu=-500, passo=1, excluir=None):
+    """Extrai a superfície onde o volume atravessa o limiar. Devolve (vértices, faces, n_removidas).
+
+    excluir: volume de Verdadeiro/Falso (ex: zona sem medição). Os triângulos com
+    algum canto lá dentro são removidos - são paredes falsas, não pele.
+    """
     hu = volume["hu"]
     dz, dy, dx = volume["espacamento_mm"]
 
     vertices, faces, _, _ = marching_cubes(hu, level=limiar_hu, spacing=(dz, dy, dx), step_size=passo)
-    # level   = o limiar (a fronteira que procuramos)
-    # spacing = o tamanho real de cada cubinho, para os vértices saírem em mm
-    # step_size = de quantos em quantos cubinhos anda (2 = mais leve, menos detalhe)
-    # Devolve 4 coisas; só usamos as 2 primeiras (os _ deitam fora as outras).
-    # Os vértices vêm na ordem do bloco: (ao longo dos cortes, das linhas, das colunas), em mm.
+
+    n_removidas = 0                                                          # NOVO
+    if excluir is not None:                                                  # NOVO
+        indices = np.rint(vertices / (dz, dy, dx)).astype(int)               # NOVO
+        indices = np.clip(indices, 0, np.array(hu.shape) - 1)                # NOVO
+        canto_mau = excluir[indices[:, 0], indices[:, 1], indices[:, 2]]     # NOVO
+        face_ma = canto_mau[faces].any(axis=1)                               # NOVO
+        n_removidas = int(face_ma.sum())                                     # NOVO
+        faces = faces[~face_ma]                                              # NOVO
+        usados = np.unique(faces)                                            # NOVO
+        nova_posicao = np.full(len(vertices), -1)                            # NOVO
+        nova_posicao[usados] = np.arange(len(usados))                        # NOVO
+        vertices = vertices[usados]                                          # NOVO
+        faces = nova_posicao[faces]                                          # NOVO
+    # 1) Converte a posição de cada vértice (em mm) de volta para "cubinho nº",
+    #    dividindo pelo espaçamento e arredondando (rint). O clip evita sair do bloco.
+    # 2) Pergunta à zona a excluir se esse cubinho é "proibido".
+    # 3) Uma face é má se ALGUM dos seus 3 cantos for proibido. Sai.
+    # 4) Os vértices que ficaram sem face são deitados fora, e os números das
+    #    faces são renumerados para apontar para as novas posições.
 
     orientacao = np.array(volume["orientacao"])
     dir_linhas = orientacao[:3]
     dir_colunas = orientacao[3:]
     normal = np.cross(dir_linhas, dir_colunas)
     origem = np.array(volume["origem_mm"])
-    # As direções da imagem e o canto do primeiro corte - tudo vem do DICOM.
 
     lps = (origem
            + vertices[:, 2:3] * dir_linhas
            + vertices[:, 1:2] * dir_colunas
            + vertices[:, 0:1] * normal)
-    # Converte cada vértice para coordenadas do doente:
-    # parte do canto do primeiro corte e anda X mm na direção das linhas,
-    # Y mm na direção das colunas e Z mm ao longo da pilha.
-    # (Testei: com esta conversão, os triângulos ficam virados para fora.)
 
-    return lps, faces
+    return lps, faces, n_removidas 
 
 def mapa_presenca(volume, limiar_hu=-500):
     """Para cada pixel (linha, coluna): em que fração dos cortes está acima do limiar.
@@ -124,3 +138,39 @@ def isolar_corpo(volume, limiar_hu=-500, raio_mm=3.0):
     novo["hu"] = hu_limpo
     # Um volume novo; o original fica intacto.
     return novo, {"raio_px": raio_px, "cubinhos_removidos": removidos}
+
+def detetar_truncatura(volume, limiar_hu=-500, valor_fora=-1100, margem_px=2):
+    """Verifica se a TC cortou o corpo: de lado (campo de visão) ou nas pontas.
+
+    De lado: há corpo encostado a zonas sem medição. Abaixo de -1100 HU não
+    existe nada físico (o ar é ~-1000), por isso é enchimento do fabricante.
+    As bordas da imagem também contam como "sem medição".
+    Limitação: fabricantes que enchem com -1024 (= ar) só são apanhados pela borda.
+    Nas pontas: o primeiro ou o último corte ainda têm corpo.
+    """
+    hu = volume["hu"]
+    corpo = hu > limiar_hu
+    fora = hu < valor_fora
+    fora[:, 0, :] = True
+    fora[:, -1, :] = True
+    fora[:, :, 0] = True
+    fora[:, :, -1] = True
+    # As 4 bordas de cada imagem também contam como "sem medição".
+
+    estrutura = np.zeros((1, 3, 3), bool)
+    estrutura[0] = True
+    perto_fora = ndimage.binary_dilation(fora, structure=estrutura, iterations=margem_px)
+    # Alarga a zona "sem medição" 2 pixels para dentro, em cada corte
+    # (a estrutura 1x3x3 cresce só dentro do corte, não entre cortes).
+
+    tocam = corpo & perto_fora
+    cortes_laterais = tocam.any(axis=(1, 2))
+    # Para cada corte: há algum pixel de corpo encostado ao "sem medição"?
+
+    return {
+        "cortes_cortados_lado": int(cortes_laterais.sum()),
+        "fracao_cortes_lado": float(cortes_laterais.mean()),
+        "cortado_no_inicio": bool(corpo[0].any()),
+        "cortado_no_fim": bool(corpo[-1].any()),
+        "zona_sem_medicao": perto_fora,    
+    }

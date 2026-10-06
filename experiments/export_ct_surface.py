@@ -12,7 +12,7 @@ from pathlib import Path
 import trimesh
 
 from pipeline.ct_io import listar_series, ler_volume
-from pipeline.surface import extrair_pele, isolar_corpo
+from pipeline.surface import extrair_pele, isolar_corpo, detetar_truncatura
 
 
 def main():
@@ -20,7 +20,7 @@ def main():
     parser.add_argument("--ct", default=r"C:\IML\CT")
     parser.add_argument("--serie", default="Corpo Inteiro PM")
     parser.add_argument("--limiar", type=float, default=-500, help="limiar em HU")
-    parser.add_argument("--passo", type=int, default=2, help="1 = detalhe total, 2 = mais leve")
+    parser.add_argument("--passo", type=int, default=1, help="1 = detalhe total, 2 = mais leve")
     parser.add_argument("--pasta_saida", default=r"C:\IML\resultados")
     parser.add_argument("--sem_mesa", action="store_true", help="remove mesa e saco antes de extrair")
     args = parser.parse_args()
@@ -45,10 +45,20 @@ def main():
         print(f"Mesa removida em {time.time() - inicio:.0f} s: "
               f"raio {info['raio_px']} px, {info['cubinhos_removidos']:,} cubinhos removidos")
 
-    inicio = time.time()
-    vertices, faces = extrair_pele(volume, limiar_hu=args.limiar, passo=args.passo)
-    print(f"Pele extraída em {time.time() - inicio:.0f} s: {len(vertices):,} pontos, {len(faces):,} triângulos")
+    trunc = detetar_truncatura(volume, limiar_hu=args.limiar)
+    if trunc["cortes_cortados_lado"] or trunc["cortado_no_inicio"] or trunc["cortado_no_fim"]:
+        print("AVISO: a TC corta o corpo - não cumpre o protocolo.")
+        print(f"  de lado em {trunc['cortes_cortados_lado']} cortes "
+              f"({trunc['fracao_cortes_lado']:.0%} do total)")
+        print(f"  cortado no início: {trunc['cortado_no_inicio']} | no fim: {trunc['cortado_no_fim']}")
+    else:
+        print("TC sem cortes no corpo.")
 
+    inicio = time.time()
+    vertices, faces, n_removidas = extrair_pele(volume, limiar_hu=args.limiar, passo=args.passo, excluir=trunc["zona_sem_medicao"])
+    print(f"Pele extraída em {time.time() - inicio:.0f} s: {len(vertices):,} pontos, {len(faces):,} triângulos "
+          f"({n_removidas:,} triângulos de paredes falsas removidos)")
+    
     minimo = vertices.min(axis=0)
     maximo = vertices.max(axis=0)
     print(f"Tamanho: {maximo[0]-minimo[0]:.0f} x {maximo[1]-minimo[1]:.0f} x {maximo[2]-minimo[2]:.0f} mm (x, y, z do doente)")
