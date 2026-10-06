@@ -11,7 +11,8 @@ import trimesh
 from scipy.spatial import cKDTree
 
 from pipeline.scan_io import ler_scan
-from pipeline.prepare import subamostrar, calcular_normais, fracao_para_fora, calcular_curvatura
+from pipeline.prepare import (subamostrar, calcular_normais, 
+                            tamanhos_das_pecas, fracao_para_fora, calcular_curvatura)
 
 
 def distancia_tipica(pontos):
@@ -30,10 +31,19 @@ def main():
     args = parser.parse_args()
 
     malha_tc = trimesh.load(args.stl_tc, process=False)
+    malha_tc.merge_vertices()
+    # O STL repete os cantos de cada triângulo; isto junta os repetidos
+    # (a forma não muda) para os triângulos voltarem a "tocar-se".
     scan = ler_scan(args.obj)
     malha_scan = trimesh.Trimesh(scan["vertices"], scan["faces"], process=False)
     # Pomos as duas no mesmo formato (trimesh), que calcula as normais
     # a partir dos triângulos com .vertex_normals.
+
+    for nome, malha in (("TC", malha_tc), ("Scan", malha_scan)):
+        pecas = tamanhos_das_pecas(malha)
+        print(f"{nome:5} {len(pecas)} peças | maior: {pecas[0]:,} triângulos | "
+              f"seguintes: {list(pecas[1:6])} | fora da maior: {pecas[1:].sum() / pecas.sum():.2%}")
+    print()
 
     for nome, malha in (("TC", malha_tc), ("Scan", malha_scan)):
         pontos = malha.vertices
