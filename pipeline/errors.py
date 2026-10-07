@@ -36,3 +36,6 @@ class GantryInclinada(ErroAlinhamento):
 
 class PCADegenerado(ErroAlinhamento):
     """Dois eixos do corpo têm tamanho quase igual - o PCA não os consegue distinguir."""
+
+class IcpDivergiu(ErroAlinhamento):
+    """O ICP perdeu-se: o erro subiu várias vezes seguidas ou os pares desapareceram."""
