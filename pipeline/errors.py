@@ -33,3 +33,6 @@ class SerieInconsistente(ErroAlinhamento):
 
 class GantryInclinada(ErroAlinhamento):
     """Os cortes da TC não estão todos alinhados."""
+
+class PCADegenerado(ErroAlinhamento):
+    """Dois eixos do corpo têm tamanho quase igual - o PCA não os consegue distinguir."""
