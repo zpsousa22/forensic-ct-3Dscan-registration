@@ -39,3 +39,6 @@ class PCADegenerado(ErroAlinhamento):
 
 class IcpDivergiu(ErroAlinhamento):
     """O ICP perdeu-se: o erro subiu várias vezes seguidas ou os pares desapareceram."""
+
+class GrosseiroFalhou(ErroAlinhamento):
+    """Depois do alinhamento grosseiro, o scan ficou longe demais da TC para o ICP começar."""

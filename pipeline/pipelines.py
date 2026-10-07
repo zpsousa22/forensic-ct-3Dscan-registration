@@ -1,0 +1,57 @@
+"""
+receitas de alinhamento: que grosseiro + que fino, e a sequencia comum para todas
+
+os parametros estao num so sitio e sao iguais para todas as receitas
+(senao a comparacao deixa de ser justa).
+PIPELINE_VERSION sobe sempre que algo muda os resultados - nunca misturar versoes.
+"""
+from pipeline.alignment.coarse_pca import alinhar_pca
+from pipeline.alignment.fine_base import icp
+from pipeline.alignment.fine_p2p import resolver_ponto_a_ponto
+from pipeline.errors import GrosseiroFalhou
+from pipeline.prepare import subamostrar
+from pipeline.quality import avaliar
+
+PIPELINE_VERSION = "0.1"
+
+PARAMETROS = {
+    "voxel_mm": 3.0,                  # tamanho do cubo da simplificação
+    "limiar_grosseiro_mm": 20.0,      # "encostado" depois do grosseiro (ainda está a cm)
+    "fitness_minimo_grosseiro": 0.2,  # o portão: abaixo disto não se segue para o ICP
+    "dist_max_icp_mm": 50.0,          # pares mais longe do que isto não contam no ICP
+    "limiar_qualidade_mm": 5.0,       # "encostado" na avaliação final
+}
+
+RECEITAS = {
+    "pca+p2p": {"grosseiro": alinhar_pca, "fino": resolver_ponto_a_ponto},
+}
+# Cada receita diz só QUE peças usa. Acrescentar uma receita = acrescentar uma linha.
+
+
+def correr(nome_receita, vertices_scan, vertices_tc, parametros=PARAMETROS):
+    """Corre uma receita do princípio ao fim e devolve tudo o que interessa guardar."""
+    receita = RECEITAS[nome_receita]
+    p = parametros
+
+    scan = subamostrar(vertices_scan, p["voxel_mm"])
+    tc = subamostrar(vertices_tc, p["voxel_mm"])
+    # As duas peles com o mesmo voxel.
+
+    matriz_grosseira, info_grosseiro = receita["grosseiro"](scan, tc, p["limiar_grosseiro_mm"])
+    qualidade_grosseira = avaliar(matriz_grosseira, scan, tc, p["limiar_grosseiro_mm"])
+
+    if qualidade_grosseira["fitness"] < p["fitness_minimo_grosseiro"]:
+        raise GrosseiroFalhou(
+            f"Depois do alinhamento grosseiro só {qualidade_grosseira['fitness']:.0%} do scan ficou a menos de "
+            f"{p['limiar_grosseiro_mm']} mm da TC (mínimo {p['fitness_minimo_grosseiro']:.0%}). Não sigo para o ICP."
+        )
+    # O portão. Falhar alto aqui é melhor do que dar ao ICP um ponto de partida inútil.
+
+    matriz_final, info_fino = icp(scan, tc, matriz_grosseira, receita["fino"], p["dist_max_icp_mm"])
+    qualidade_final = avaliar(matriz_final, scan, tc, p["limiar_qualidade_mm"])
+    # O ICP começa onde o grosseiro acabou. A avaliação final é a função partilhada.
+
+    return {"receita": nome_receita, "versao": PIPELINE_VERSION, "parametros": dict(p),
+            "matriz": matriz_final, "matriz_grosseira": matriz_grosseira,
+            "qualidade_grosseira": qualidade_grosseira, "info_grosseiro": info_grosseiro,
+            "info_fino": info_fino, "qualidade_final": qualidade_final}
