@@ -34,7 +34,7 @@ def estimar_xi(dist2, xi_min=XI_MIN, lam=LAMBDA):
     # O xi com menor custo. Abaixo de xi_min não é permitido (infinito = nunca escolhido).
 
 
-def resolver_trim(origem, destino, normais_destino):
+def resolver_trim(origem, destino, normais_destino, normais_origem=None):
     """Igual ao ponto-a-plano, mas antes deita fora os piores pares (fica só com a fração xi)."""
     dist2 = ((origem - destino) ** 2).sum(axis=1)
     xi = estimar_xi(dist2)

@@ -49,8 +49,9 @@ def eixos_principais(pontos, separacao_minima=0.1):
     # sqrt dos valores = desvio-padrão em mm, mais fácil de ler.
 
 
-def alinhar_pca(pontos_scan, pontos_tc, limiar_mm):
-    """Devolve a matriz do melhor alinhamento por PCA e a informação das 4 hipóteses."""
+def alinhar_pca(pontos_scan, pontos_tc, limiar_mm, normais_scan=None, normais_tc=None):
+    """Devolve a matriz do melhor alinhamento por PCA e a informação das 4 hipóteses.
+    (Não usa as normais: recebe-as só para todos os grosseiros se chamarem da mesma maneira.)"""
     centro_scan, eixos_scan, tamanhos_scan = eixos_principais(pontos_scan)
     centro_tc, eixos_tc, tamanhos_tc = eixos_principais(pontos_tc)
     arvore_tc = cKDTree(pontos_tc)

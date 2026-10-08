@@ -7,8 +7,9 @@ a soma das distancias ao quadrado. solucao exata por svd (metodo de kabsch).
 import numpy as np
 
 
-def resolver_ponto_a_ponto(origem, destino):
-    """Devolve a matriz 4x4 que melhor leva os pontos 'origem' para cima dos 'destino'."""
+def resolver_ponto_a_ponto(origem, destino, normais_destino=None, normais_origem=None):
+    """Devolve a matriz 4x4 que melhor leva os pontos 'origem' para cima dos 'destino'.
+    (As normais não são usadas: existem só para todos os resolvers se chamarem da mesma maneira.)"""
     centro_origem = origem.mean(axis=0)
     centro_destino = destino.mean(axis=0)
     # 1) A translação trata-se à parte: primeiro põe os dois centros um em cima do outro.

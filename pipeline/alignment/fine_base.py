@@ -12,6 +12,7 @@ from scipy.spatial import cKDTree
 
 from pipeline.errors import IcpDivergiu
 from pipeline.transforms import aplicar, decompor
+from pipeline.alignment.fine_trim import estimar_xi
 
 
 def icp(pontos_scan, pontos_tc, matriz_inicial, resolver, dist_max_mm,
@@ -24,7 +25,6 @@ def icp(pontos_scan, pontos_tc, matriz_inicial, resolver, dist_max_mm,
     matriz = matriz_inicial.copy()
     historico = []
     motivo = "maximo_de_iteracoes"
-    subidas_seguidas = 0
 
     for iteracao in range(1, max_iteracoes + 1):
         movidos = aplicar(matriz, pontos_scan)
@@ -38,6 +38,11 @@ def icp(pontos_scan, pontos_tc, matriz_inicial, resolver, dist_max_mm,
         # Se os pares caírem para menos de 10% dos do início, o scan "fugiu".
 
         rmse = float(np.sqrt((distancias[validos] ** 2).mean()))
+        d2 = distancias[validos] ** 2
+        k = max(3, int(round(estimar_xi(d2) * len(d2))))
+        erro_robusto = float(np.sqrt(np.sort(d2)[:k].mean()))
+        # RMSE só dos melhores pares (mesma regra do trim). É este que o alarme vigia:
+        # zonas que nunca vão encaixar (corpo mexido) não fazem disparar o alarme.
         pares = indices[validos]
         if normais_tc is None:
             passo = resolver(movidos[validos], pontos_tc[pares])
@@ -54,17 +59,16 @@ def icp(pontos_scan, pontos_tc, matriz_inicial, resolver, dist_max_mm,
 
         passo_mm, passo_graus = decompor(passo)
         historico.append({"iteracao": iteracao, "rmse_mm": rmse, "pares": n_pares,
-                          "passo_mm": passo_mm, "passo_graus": passo_graus})
+                          "passo_mm": passo_mm, "passo_graus": passo_graus, "erro_robusto_mm": erro_robusto})
+
+        melhor_erro = min(h["erro_robusto_mm"] for h in historico)
+        if erro_robusto > 1.5 * melhor_erro:
+            raise IcpDivergiu(f"Iteração {iteracao}: o erro robusto ({erro_robusto:.2f} mm) ficou mais de 50% "
+                              f"acima do melhor já atingido ({melhor_erro:.2f} mm) - o ICP está a divergir.")
+        # Divergir = piorar muito. Subir um bocadinho (o método a ir para o compromisso que
+        # prefere, ou a tremer à volta do fim) não é divergir - foram dois falsos alarmes.
 
         if len(historico) > 1:
-            if rmse > historico[-2]["rmse_mm"]:
-                subidas_seguidas += 1
-                if subidas_seguidas >= 5:
-                    raise IcpDivergiu(f"Iteração {iteracao}: o erro subiu 5 vezes seguidas - o ICP está a divergir.")
-            else:
-                subidas_seguidas = 0
-            # Uma subida isolada pode acontecer; cinco seguidas = está a piorar de vez.
-
             if abs(historico[-2]["rmse_mm"] - rmse) < tol_erro_mm:
                 motivo = "erro_estabilizou"
                 break

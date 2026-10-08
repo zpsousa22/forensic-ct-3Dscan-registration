@@ -12,8 +12,9 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 
-def resolver_ponto_a_plano(origem, destino, normais_destino):
-    """Devolve a matriz 4x4 que melhor encosta os pontos 'origem' aos planos (destino, normal)."""
+def resolver_ponto_a_plano(origem, destino, normais_destino, normais_origem=None):
+    """Devolve a matriz 4x4 que melhor encosta os pontos 'origem' aos planos (destino, normal).
+    (normais_origem não é usada: existe só para todos os resolvers se chamarem da mesma maneira.)"""
     centro = origem.mean(axis=0)
     p = origem - centro
     q = destino - centro

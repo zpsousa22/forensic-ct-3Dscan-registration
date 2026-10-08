@@ -8,17 +8,19 @@ PIPELINE_VERSION sobe sempre que algo muda os resultados - nunca misturar versoe
 import numpy as np
 from scipy.spatial import cKDTree
 from pipeline.alignment.coarse_pca import alinhar_pca
+from pipeline.alignment.coarse_fpfh import alinhar_fpfh
 from pipeline.alignment.fine_base import icp
 from pipeline.alignment.fine_p2p import resolver_ponto_a_ponto
 from pipeline.alignment.fine_p2pl import resolver_ponto_a_plano
 from pipeline.alignment.fine_trim import resolver_trim, estimar_xi
 from pipeline.alignment.fine_gicp import resolver_gicp
+from pipeline.alignment.sampling import amostrar_por_curvatura
 from pipeline.errors import GrosseiroFalhou
 from pipeline.prepare import subamostrar, calcular_normais
 from pipeline.quality import avaliar
 from pipeline.transforms import aplicar
 
-PIPELINE_VERSION = "0.1"
+PIPELINE_VERSION = "0.2"
 
 PARAMETROS = {
     "voxel_mm": 3.0,                  # tamanho do cubo da simplificação
@@ -30,11 +32,16 @@ PARAMETROS = {
 
 RECEITAS = {
     "pca+p2p": {"grosseiro": alinhar_pca, "fino": resolver_ponto_a_ponto, "precisa_normais": False, "precisa_normais_scan": False},
+    "fpfh+p2p": {"grosseiro": alinhar_fpfh, "fino": resolver_ponto_a_ponto, "precisa_normais": True, "precisa_normais_scan": True},
     "pca+p2pl": {"grosseiro": alinhar_pca, "fino": resolver_ponto_a_plano, "precisa_normais": True, "precisa_normais_scan": False},
+    "fpfh+p2pl": {"grosseiro": alinhar_fpfh, "fino": resolver_ponto_a_plano, "precisa_normais": True, "precisa_normais_scan": True},
     "pca+trim": {"grosseiro": alinhar_pca, "fino": resolver_trim, "precisa_normais": True, "precisa_normais_scan": False},
+    "fpfh+trim": {"grosseiro": alinhar_fpfh, "fino": resolver_trim, "precisa_normais": True, "precisa_normais_scan": True},
+    "fpfh+trim+curv": {"grosseiro": alinhar_fpfh, "fino": resolver_trim, "precisa_normais": True, "precisa_normais_scan": True, "curvatura": True},
     "pca+gicp": {"grosseiro": alinhar_pca, "fino": resolver_gicp, "precisa_normais": True, "precisa_normais_scan": True},
+    "fpfh+gicp": {"grosseiro": alinhar_fpfh, "fino": resolver_gicp, "precisa_normais": True, "precisa_normais_scan": True},
 }
-# Cada receita diz só QUE peças usa. Acrescentar uma receita = acrescentar uma linha.
+# Cada receita diz só QUE peças usa. Acrescentar uma receita = acrescentar uma linha.   
 
 
 
@@ -60,7 +67,8 @@ def correr(nome_receita, vertices_scan, vertices_tc, parametros=PARAMETROS, norm
         normais_scan = calcular_normais(scan, p["voxel_mm"], vertices_scan, normais_vertices_scan)
     # O mesmo para o scan (só o GICP precisa: usa a forma da pele dos dois lados).
 
-    matriz_grosseira, info_grosseiro = receita["grosseiro"](scan, tc, p["limiar_grosseiro_mm"])
+    matriz_grosseira, info_grosseiro = receita["grosseiro"](scan, tc, p["limiar_grosseiro_mm"],normais_scan=normais_scan, normais_tc=normais_tc)
+    # Todos os grosseiros recebem as normais; o PCA ignora-as, o FPFH precisa delas.
     qualidade_grosseira = avaliar(matriz_grosseira, scan, tc, p["limiar_grosseiro_mm"])
 
     if qualidade_grosseira["fitness"] < p["fitness_minimo_grosseiro"]:
@@ -70,7 +78,15 @@ def correr(nome_receita, vertices_scan, vertices_tc, parametros=PARAMETROS, norm
         )
     # O portão. Falhar alto aqui é melhor do que dar ao ICP um ponto de partida inútil.
 
-    matriz_final, info_fino = icp(scan, tc, matriz_grosseira, receita["fino"], p["dist_max_icp_mm"], normais_tc=normais_tc, normais_scan=normais_scan)
+    scan_icp, normais_scan_icp = scan, normais_scan
+    if receita.get("curvatura"):
+        escolhidos = amostrar_por_curvatura(scan)
+        scan_icp = scan[escolhidos]
+        normais_scan_icp = normais_scan[escolhidos] if normais_scan is not None else None
+    # Só o ICP usa a amostra. O grosseiro e as avaliações usam o scan todo,
+    # para os números serem comparáveis com as outras receitas.
+
+    matriz_final, info_fino = icp(scan_icp, tc, matriz_grosseira, receita["fino"], p["dist_max_icp_mm"], normais_tc=normais_tc, normais_scan=normais_scan_icp)
     qualidade_final = avaliar(matriz_final, scan, tc, p["limiar_qualidade_mm"])
     # O ICP começa onde o grosseiro acabou. A avaliação final é a função partilhada.
     distancias, _ = cKDTree(tc).query(aplicar(matriz_final, scan), distance_upper_bound=p["dist_max_icp_mm"])
