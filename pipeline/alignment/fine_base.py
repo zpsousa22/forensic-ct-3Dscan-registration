@@ -15,10 +15,11 @@ from pipeline.transforms import aplicar, decompor
 
 
 def icp(pontos_scan, pontos_tc, matriz_inicial, resolver, dist_max_mm,
-        max_iteracoes=100, tol_erro_mm=1e-4, tol_passo_mm=1e-3, tol_passo_graus=1e-4):
+        max_iteracoes=100, tol_erro_mm=1e-4, tol_passo_mm=1e-3, tol_passo_graus=1e-4, normais_tc=None):
     """Afina o alinhamento. 'resolver' é a função que calcula o passo (ex: resolver_ponto_a_ponto)."""
     arvore_tc = cKDTree(pontos_tc)
     # A TC não se mexe: a árvore faz-se UMA vez e serve para todas as iterações.
+    #normais_tc só para métodos que precisam de normais (ponto-a-plano). Se não forem dadas, o resolver não as usa.
 
     matriz = matriz_inicial.copy()
     historico = []
@@ -37,7 +38,12 @@ def icp(pontos_scan, pontos_tc, matriz_inicial, resolver, dist_max_mm,
         # Se os pares caírem para menos de 10% dos do início, o scan "fugiu".
 
         rmse = float(np.sqrt((distancias[validos] ** 2).mean()))
-        passo = resolver(movidos[validos], pontos_tc[indices[validos]])
+        pares = indices[validos]
+        if normais_tc is None:
+            passo = resolver(movidos[validos], pontos_tc[pares])
+        else:
+            passo = resolver(movidos[validos], pontos_tc[pares], normais_tc[pares])
+        # Cada ponto da TC tem a sua normal: o mesmo índice serve para os dois.     
         matriz = passo @ matriz
         # 3) e 4) Calcula o passo e junta-o ao que já tínhamos.
         # "passo @ matriz" = primeiro o que já estava, depois o passo novo.
