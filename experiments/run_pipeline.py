@@ -50,6 +50,7 @@ def main():
     malha.export(saida)
     # A matriz calculada com as peles simplificadas aplica-se ao scan COMPLETO.
     print(f"Gravado: {saida}")
+    print(f"  Sobreposição estimada (xi): {r['xi_final']:.0%} dos pares")
 
 
 if __name__ == "__main__":

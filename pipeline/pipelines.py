@@ -5,13 +5,17 @@ os parametros estao num so sitio e sao iguais para todas as receitas
 (senao a comparacao deixa de ser justa).
 PIPELINE_VERSION sobe sempre que algo muda os resultados - nunca misturar versoes.
 """
+import numpy as np
+from scipy.spatial import cKDTree
 from pipeline.alignment.coarse_pca import alinhar_pca
 from pipeline.alignment.fine_base import icp
 from pipeline.alignment.fine_p2p import resolver_ponto_a_ponto
 from pipeline.alignment.fine_p2pl import resolver_ponto_a_plano
+from pipeline.alignment.fine_trim import resolver_trim, estimar_xi
 from pipeline.errors import GrosseiroFalhou
 from pipeline.prepare import subamostrar, calcular_normais
 from pipeline.quality import avaliar
+from pipeline.transforms import aplicar
 
 PIPELINE_VERSION = "0.1"
 
@@ -26,6 +30,7 @@ PARAMETROS = {
 RECEITAS = {
     "pca+p2p": {"grosseiro": alinhar_pca, "fino": resolver_ponto_a_ponto, "precisa_normais": False},
     "pca+p2pl": {"grosseiro": alinhar_pca, "fino": resolver_ponto_a_plano, "precisa_normais": True},
+    "pca+trim": {"grosseiro": alinhar_pca, "fino": resolver_trim, "precisa_normais": True},
 }
 # Cada receita diz só QUE peças usa. Acrescentar uma receita = acrescentar uma linha.
 
@@ -58,8 +63,12 @@ def correr(nome_receita, vertices_scan, vertices_tc, parametros=PARAMETROS, norm
     matriz_final, info_fino = icp(scan, tc, matriz_grosseira, receita["fino"], p["dist_max_icp_mm"], normais_tc=normais_tc)
     qualidade_final = avaliar(matriz_final, scan, tc, p["limiar_qualidade_mm"])
     # O ICP começa onde o grosseiro acabou. A avaliação final é a função partilhada.
+    distancias, _ = cKDTree(tc).query(aplicar(matriz_final, scan), distance_upper_bound=p["dist_max_icp_mm"])
+    xi_final = estimar_xi(distancias[np.isfinite(distancias)] ** 2)
+    # Sobreposição estimada: que fração dos pares (a menos de dist_max) encaixa bem no fim.
+    # Calcula-se igual para todas as receitas, para se poder comparar.
 
     return {"receita": nome_receita, "versao": PIPELINE_VERSION, "parametros": dict(p),
             "matriz": matriz_final, "matriz_grosseira": matriz_grosseira,
             "qualidade_grosseira": qualidade_grosseira, "info_grosseiro": info_grosseiro,
-            "info_fino": info_fino, "qualidade_final": qualidade_final}
+            "info_fino": info_fino, "qualidade_final": qualidade_final, "xi_final": xi_final}
