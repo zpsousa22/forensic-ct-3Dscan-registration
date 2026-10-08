@@ -32,7 +32,7 @@ def main():
     scan = ler_scan(args.obj)
 
     inicio = time.time()
-    r = correr(args.receita, scan["vertices"], malha_tc.vertices)
+    r = correr(args.receita, scan["vertices"], malha_tc.vertices, normais_vertices_tc=malha_tc.vertex_normals)
     print(f"Receita {r['receita']} (versão {r['versao']}) em {time.time() - inicio:.0f} s")
 
     q = r["qualidade_grosseira"]

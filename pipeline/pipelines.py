@@ -8,8 +8,9 @@ PIPELINE_VERSION sobe sempre que algo muda os resultados - nunca misturar versoe
 from pipeline.alignment.coarse_pca import alinhar_pca
 from pipeline.alignment.fine_base import icp
 from pipeline.alignment.fine_p2p import resolver_ponto_a_ponto
+from pipeline.alignment.fine_p2pl import resolver_ponto_a_plano
 from pipeline.errors import GrosseiroFalhou
-from pipeline.prepare import subamostrar
+from pipeline.prepare import subamostrar, calcular_normais
 from pipeline.quality import avaliar
 
 PIPELINE_VERSION = "0.1"
@@ -23,12 +24,13 @@ PARAMETROS = {
 }
 
 RECEITAS = {
-    "pca+p2p": {"grosseiro": alinhar_pca, "fino": resolver_ponto_a_ponto},
+    "pca+p2p": {"grosseiro": alinhar_pca, "fino": resolver_ponto_a_ponto, "precisa_normais": False},
+    "pca+p2pl": {"grosseiro": alinhar_pca, "fino": resolver_ponto_a_plano, "precisa_normais": True},
 }
 # Cada receita diz só QUE peças usa. Acrescentar uma receita = acrescentar uma linha.
 
 
-def correr(nome_receita, vertices_scan, vertices_tc, parametros=PARAMETROS):
+def correr(nome_receita, vertices_scan, vertices_tc, parametros=PARAMETROS, normais_vertices_tc=None):
     """Corre uma receita do princípio ao fim e devolve tudo o que interessa guardar."""
     receita = RECEITAS[nome_receita]
     p = parametros
@@ -36,6 +38,12 @@ def correr(nome_receita, vertices_scan, vertices_tc, parametros=PARAMETROS):
     scan = subamostrar(vertices_scan, p["voxel_mm"])
     tc = subamostrar(vertices_tc, p["voxel_mm"])
     # As duas peles com o mesmo voxel.
+    normais_tc = None
+    if receita["precisa_normais"]:
+        if normais_vertices_tc is None:
+            raise ValueError(f"A receita {nome_receita} precisa das normais da malha da TC.")
+        normais_tc = calcular_normais(tc, p["voxel_mm"], vertices_tc, normais_vertices_tc)
+    # Normais nos pontos simplificados da TC, viradas para fora com a ajuda da malha completa.
 
     matriz_grosseira, info_grosseiro = receita["grosseiro"](scan, tc, p["limiar_grosseiro_mm"])
     qualidade_grosseira = avaliar(matriz_grosseira, scan, tc, p["limiar_grosseiro_mm"])
@@ -47,7 +55,7 @@ def correr(nome_receita, vertices_scan, vertices_tc, parametros=PARAMETROS):
         )
     # O portão. Falhar alto aqui é melhor do que dar ao ICP um ponto de partida inútil.
 
-    matriz_final, info_fino = icp(scan, tc, matriz_grosseira, receita["fino"], p["dist_max_icp_mm"])
+    matriz_final, info_fino = icp(scan, tc, matriz_grosseira, receita["fino"], p["dist_max_icp_mm"], normais_tc=normais_tc)
     qualidade_final = avaliar(matriz_final, scan, tc, p["limiar_qualidade_mm"])
     # O ICP começa onde o grosseiro acabou. A avaliação final é a função partilhada.
 
