@@ -15,7 +15,7 @@ from pipeline.transforms import aplicar, decompor
 
 
 def icp(pontos_scan, pontos_tc, matriz_inicial, resolver, dist_max_mm,
-        max_iteracoes=100, tol_erro_mm=1e-4, tol_passo_mm=1e-3, tol_passo_graus=1e-4, normais_tc=None):
+        max_iteracoes=100, tol_erro_mm=1e-4, tol_passo_mm=1e-3, tol_passo_graus=1e-4, normais_tc=None, normais_scan=None):
     """Afina o alinhamento. 'resolver' é a função que calcula o passo (ex: resolver_ponto_a_ponto)."""
     arvore_tc = cKDTree(pontos_tc)
     # A TC não se mexe: a árvore faz-se UMA vez e serve para todas as iterações.
@@ -41,8 +41,12 @@ def icp(pontos_scan, pontos_tc, matriz_inicial, resolver, dist_max_mm,
         pares = indices[validos]
         if normais_tc is None:
             passo = resolver(movidos[validos], pontos_tc[pares])
-        else:
+        elif normais_scan is None:
             passo = resolver(movidos[validos], pontos_tc[pares], normais_tc[pares])
+        else:
+            normais_scan_movidas = normais_scan @ matriz[:3, :3].T
+            # As normais do scan rodam com ele (só a rotação: uma normal é uma direção, não um sítio).
+            passo = resolver(movidos[validos], pontos_tc[pares], normais_tc[pares], normais_scan_movidas[validos])
         # Cada ponto da TC tem a sua normal: o mesmo índice serve para os dois.     
         matriz = passo @ matriz
         # 3) e 4) Calcula o passo e junta-o ao que já tínhamos.

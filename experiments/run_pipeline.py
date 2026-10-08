@@ -30,9 +30,11 @@ def main():
 
     malha_tc = trimesh.load(args.stl_tc, process=False)
     scan = ler_scan(args.obj)
+    malha_scan = trimesh.Trimesh(scan["vertices"], scan["faces"], process=False)
+    # As normais do scan calculam-se a partir dos triângulos (o OBJ do Artec não as traz)
 
     inicio = time.time()
-    r = correr(args.receita, scan["vertices"], malha_tc.vertices, normais_vertices_tc=malha_tc.vertex_normals)
+    r = correr(args.receita, scan["vertices"], malha_tc.vertices, normais_vertices_tc=malha_tc.vertex_normals, normais_vertices_scan=malha_scan.vertex_normals)
     print(f"Receita {r['receita']} (versão {r['versao']}) em {time.time() - inicio:.0f} s")
 
     q = r["qualidade_grosseira"]

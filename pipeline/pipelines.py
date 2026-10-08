@@ -12,6 +12,7 @@ from pipeline.alignment.fine_base import icp
 from pipeline.alignment.fine_p2p import resolver_ponto_a_ponto
 from pipeline.alignment.fine_p2pl import resolver_ponto_a_plano
 from pipeline.alignment.fine_trim import resolver_trim, estimar_xi
+from pipeline.alignment.fine_gicp import resolver_gicp
 from pipeline.errors import GrosseiroFalhou
 from pipeline.prepare import subamostrar, calcular_normais
 from pipeline.quality import avaliar
@@ -28,14 +29,16 @@ PARAMETROS = {
 }
 
 RECEITAS = {
-    "pca+p2p": {"grosseiro": alinhar_pca, "fino": resolver_ponto_a_ponto, "precisa_normais": False},
-    "pca+p2pl": {"grosseiro": alinhar_pca, "fino": resolver_ponto_a_plano, "precisa_normais": True},
-    "pca+trim": {"grosseiro": alinhar_pca, "fino": resolver_trim, "precisa_normais": True},
+    "pca+p2p": {"grosseiro": alinhar_pca, "fino": resolver_ponto_a_ponto, "precisa_normais": False, "precisa_normais_scan": False},
+    "pca+p2pl": {"grosseiro": alinhar_pca, "fino": resolver_ponto_a_plano, "precisa_normais": True, "precisa_normais_scan": False},
+    "pca+trim": {"grosseiro": alinhar_pca, "fino": resolver_trim, "precisa_normais": True, "precisa_normais_scan": False},
+    "pca+gicp": {"grosseiro": alinhar_pca, "fino": resolver_gicp, "precisa_normais": True, "precisa_normais_scan": True},
 }
 # Cada receita diz só QUE peças usa. Acrescentar uma receita = acrescentar uma linha.
 
 
-def correr(nome_receita, vertices_scan, vertices_tc, parametros=PARAMETROS, normais_vertices_tc=None):
+
+def correr(nome_receita, vertices_scan, vertices_tc, parametros=PARAMETROS, normais_vertices_tc=None, normais_vertices_scan=None):
     """Corre uma receita do princípio ao fim e devolve tudo o que interessa guardar."""
     receita = RECEITAS[nome_receita]
     p = parametros
@@ -50,6 +53,13 @@ def correr(nome_receita, vertices_scan, vertices_tc, parametros=PARAMETROS, norm
         normais_tc = calcular_normais(tc, p["voxel_mm"], vertices_tc, normais_vertices_tc)
     # Normais nos pontos simplificados da TC, viradas para fora com a ajuda da malha completa.
 
+    normais_scan = None
+    if receita["precisa_normais_scan"]:
+        if normais_vertices_scan is None:
+            raise ValueError(f"A receita {nome_receita} precisa das normais da malha do scan.")
+        normais_scan = calcular_normais(scan, p["voxel_mm"], vertices_scan, normais_vertices_scan)
+    # O mesmo para o scan (só o GICP precisa: usa a forma da pele dos dois lados).
+
     matriz_grosseira, info_grosseiro = receita["grosseiro"](scan, tc, p["limiar_grosseiro_mm"])
     qualidade_grosseira = avaliar(matriz_grosseira, scan, tc, p["limiar_grosseiro_mm"])
 
@@ -60,7 +70,7 @@ def correr(nome_receita, vertices_scan, vertices_tc, parametros=PARAMETROS, norm
         )
     # O portão. Falhar alto aqui é melhor do que dar ao ICP um ponto de partida inútil.
 
-    matriz_final, info_fino = icp(scan, tc, matriz_grosseira, receita["fino"], p["dist_max_icp_mm"], normais_tc=normais_tc)
+    matriz_final, info_fino = icp(scan, tc, matriz_grosseira, receita["fino"], p["dist_max_icp_mm"], normais_tc=normais_tc, normais_scan=normais_scan)
     qualidade_final = avaliar(matriz_final, scan, tc, p["limiar_qualidade_mm"])
     # O ICP começa onde o grosseiro acabou. A avaliação final é a função partilhada.
     distancias, _ = cKDTree(tc).query(aplicar(matriz_final, scan), distance_upper_bound=p["dist_max_icp_mm"])
