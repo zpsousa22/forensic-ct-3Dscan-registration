@@ -49,3 +49,20 @@ def deslocamento_rms(matriz_a, matriz_b, pontos):
     # Para cada ponto: onde fica com A, onde fica com B, e a distância entre os dois.
     # RMS = raiz da média dos quadrados. Dá mais peso aos pontos que ficaram mais longe
     # (é a medida habitual em alinhamento).
+
+
+def movimento_aleatorio(rotacao_graus, translacao_mm, gerador):
+    """Um movimento com o tamanho pedido mas direções ao calhas:
+    roda rotacao_graus à volta de um eixo aleatório e desloca translacao_mm numa direção aleatória.
+    gerador = np.random.default_rng(semente), para ser repetível."""
+    eixo = gerador.normal(size=3)
+    eixo /= np.linalg.norm(eixo)
+    direcao = gerador.normal(size=3)
+    direcao /= np.linalg.norm(direcao)
+    # 3 números ao calhas, divididos pelo próprio comprimento = uma direção qualquer, com tamanho 1.
+
+    matriz = np.eye(4)
+    matriz[:3, :3] = Rotation.from_rotvec(np.radians(rotacao_graus) * eixo).as_matrix()
+    # "rotvec" = rodar à volta deste eixo, este ângulo (em radianos).
+    matriz[:3, 3] = translacao_mm * direcao
+    return matriz
