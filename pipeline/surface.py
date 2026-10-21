@@ -174,3 +174,66 @@ def detetar_truncatura(volume, limiar_hu=-500, valor_fora=-1100, margem_px=2):
         "cortado_no_fim": bool(corpo[-1].any()),
         "zona_sem_medicao": perto_fora,    
     }
+
+def remover_mesa_por_presenca(volume, limiar_hu=-500, presenca_min=0.95, margem_px=2):
+    """Remove o que está no mesmo sítio em (quase) todos os cortes: a mesa.
+
+    Só serve quando a mesa atravessa a TC toda (ex.: fantoma). No caso 1 não
+    serve: lá o tampo só aparecia em ~65 % dos cortes.
+    """
+    mapa = mapa_presenca(volume, limiar_hu)
+    mesa = mapa >= presenca_min
+    mesa = ndimage.binary_fill_holes(mesa)
+    mesa = ndimage.binary_dilation(mesa, structure=_disco(margem_px))
+    # 1) "Carimbo" 2D da mesa: os píxeis acesos em >= 95 % dos cortes.
+    # 2) fill_holes enche o trapézio por dentro -> o acolchoado lá dentro também sai.
+    # 3) Alarga 2 px para apanhar a borda esbatida (volume parcial).
+
+    hu = volume["hu"].copy()
+    hu[:, mesa] = -1000
+    # O mesmo carimbo em TODOS os cortes: passa a ar.
+    novo = dict(volume)
+    novo["hu"] = hu
+    return novo, {"pixeis_mesa": int(mesa.sum())}
+
+
+def encher_interior(volume, limiar_hu=-500):
+    """Enche cada corte por dentro: uma casca oca passa a sólida.
+
+    Sem isto, o marching cubes tira duas peles (fora e dentro) e o scanner só
+    vê a de fora. Tem de vir DEPOIS de tirar a mesa: com a mesa lá, a folga
+    entre as costas e o tampo ficava fechada e era enchida também.
+    """
+    hu = volume["hu"].copy()
+    for k in range(hu.shape[0]):
+        acima = hu[k] > limiar_hu
+        buracos = ndimage.binary_fill_holes(acima) & ~acima
+        hu[k][buracos] = 0
+    # O que fica fechado dentro de um contorno passa a 0 HU (como tecido).
+    novo = dict(volume)
+    novo["hu"] = hu
+    return novo
+
+def manter_pecas_grandes(volume, limiar_hu=-500, fracao_min=0.05):
+    """Fica só com as peças 3D grandes (o boneco) e apaga os grãos soltos (espuma, apoios).
+
+    Tem de vir DEPOIS de encher_interior: com o boneco oco, a casca fina partia-se
+    em muitas peças e esta regra apagava bocados do boneco.
+    """
+    mascara = volume["hu"] > limiar_hu
+    rotulos, n_pecas = ndimage.label(mascara)
+    tamanhos = np.bincount(rotulos.ravel())
+    tamanhos[0] = 0
+    grandes = np.where(tamanhos >= fracao_min * tamanhos.max())[0]
+    # "Grande" = pelo menos 5 % da maior peça. Guarda mais do que uma peça,
+    # caso um braço ou uma perna do boneco seja uma peça separada.
+
+    apagar = mascara & ~np.isin(rotulos, grandes)
+    del rotulos
+    hu = volume["hu"].copy()
+    hu[apagar] = -1000
+    novo = dict(volume)
+    novo["hu"] = hu
+    return novo, {"n_pecas": int(n_pecas),
+                  "guardadas": sorted(tamanhos[grandes].tolist(), reverse=True),
+                  "cubinhos_apagados": int(apagar.sum())}

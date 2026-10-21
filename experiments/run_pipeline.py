@@ -7,6 +7,7 @@ uso:  python -m experiments.run_pipeline
 import argparse
 import time
 from pathlib import Path
+import numpy as np
 
 import trimesh
 
@@ -24,7 +25,9 @@ def main():
     parser.add_argument("--pasta_saida", default=r"C:\IML\resultados")
     args = parser.parse_args()
 
-    saida = Path(args.pasta_saida) / f"scan_alinhado_{args.receita.replace('+', '_')}.stl"
+    nome = args.receita.replace('+', '_')
+    saida = Path(args.pasta_saida) / nome / f"scan_alinhado_{nome}.stl"
+    # Uma pasta por receita: STL, matriz, PLY, histograma e distâncias ficam juntos.
     if saida.exists():
         raise SystemExit(f"Já existe {saida} - não sobrescrevo.")
 
@@ -49,6 +52,10 @@ def main():
 
     malha = trimesh.Trimesh(scan["vertices"], scan["faces"], process=False)
     malha.apply_transform(r["matriz"])
+    saida.parent.mkdir(parents=True, exist_ok=True)
+    np.savetxt(saida.with_suffix(".txt"), r["matriz"], fmt="%.6f")
+    # A matriz 4x4 (LPS) que leva o scan original para o referencial da TC.
+    print(f"Matriz: {saida.with_suffix('.txt')}")
     malha.export(saida)
     # A matriz calculada com as peles simplificadas aplica-se ao scan COMPLETO.
     print(f"Gravado: {saida}")

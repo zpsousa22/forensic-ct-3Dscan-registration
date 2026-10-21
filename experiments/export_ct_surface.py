@@ -12,7 +12,7 @@ from pathlib import Path
 import trimesh
 
 from pipeline.ct_io import listar_series, ler_volume
-from pipeline.surface import extrair_pele, isolar_corpo, detetar_truncatura
+from pipeline.surface import extrair_pele, isolar_corpo, detetar_truncatura, manter_pecas_grandes, remover_mesa_por_presenca, encher_interior
 
 
 def main():
@@ -23,10 +23,11 @@ def main():
     parser.add_argument("--passo", type=int, default=1, help="1 = detalhe total, 2 = mais leve")
     parser.add_argument("--pasta_saida", default=r"C:\IML\resultados")
     parser.add_argument("--sem_mesa", action="store_true", help="remove mesa e saco antes de extrair")
+    parser.add_argument("--fantoma", action="store_true", help="manequim oco: mesa pelo mapa de presença + encher o interior")
     args = parser.parse_args()
 
     
-    sufixo = "_sem_mesa" if args.sem_mesa else ""
+    sufixo = "_fantoma" if args.fantoma else ("_sem_mesa" if args.sem_mesa else "")
     saida = Path(args.pasta_saida) / f"pele_tc_{args.limiar:.0f}HU_passo{args.passo}{sufixo}.stl"
     if saida.exists():
         raise SystemExit(f"Já existe {saida} - não sobrescrevo. Apaga-o à mão se quiseres repetir.")
@@ -39,11 +40,14 @@ def main():
     volume = ler_volume(serie["ficheiros"])
     print(f"TC lida em {time.time() - inicio:.0f} s")
 
-    if args.sem_mesa:
-        inicio = time.time()
-        volume, info = isolar_corpo(volume, limiar_hu=args.limiar)
-        print(f"Mesa removida em {time.time() - inicio:.0f} s: "
-              f"raio {info['raio_px']} px, {info['cubinhos_removidos']:,} cubinhos removidos")
+    if args.fantoma:
+      inicio = time.time()
+      volume, info = remover_mesa_por_presenca(volume, limiar_hu=args.limiar)
+      volume = encher_interior(volume, limiar_hu=args.limiar)
+      volume, info_borracha = isolar_corpo(volume, limiar_hu=args.limiar)
+      print(f"Borracha (boneco já cheio): {info_borracha['cubinhos_removidos']:,} cubinhos removidos")
+      print(f"Mesa (presença) removida e interior cheio em {time.time() - inicio:.0f} s: "
+            f"{info['pixeis_mesa']:,} píxeis de mesa por corte")
 
     trunc = detetar_truncatura(volume, limiar_hu=args.limiar)
     if trunc["cortes_cortados_lado"] or trunc["cortado_no_inicio"] or trunc["cortado_no_fim"]:

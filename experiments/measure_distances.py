@@ -54,7 +54,8 @@ def main():
     stl_scan = Path(args.stl_scan)
     saida_ply = stl_scan.with_name(stl_scan.stem + "_distancias.ply")
     saida_png = stl_scan.with_name(stl_scan.stem + "_histograma.png")
-    for saida in (saida_ply, saida_png):
+    saida_npy = stl_scan.with_name(stl_scan.stem + "_distancias.npy")
+    for saida in (saida_ply, saida_png, saida_npy):
         if saida.exists():
             raise SystemExit(f"Já existe {saida} - não sobrescrevo.")
     # Verifica antes de fazer o trabalho pesado, para não medir tudo e só depois recusar.
@@ -66,6 +67,8 @@ def main():
 
     inicio = time.time()
     d = distancia_a_superficie(scan.vertices, malha_tc.vertices, malha_tc.faces)
+    np.save(saida_npy, d.astype(np.float32))
+    # Distâncias armazenadas, uma por vértice do scan para os boxplots lerem sem medir outra ve
     res = resumo_distancias(d)
     print(f"Distâncias scan -> pele da TC ({time.time() - inicio:.0f} s):")
     print(f"  mediana {res['mediana_mm']:.1f} mm | RMS {res['rms_mm']:.1f} mm | "
@@ -78,6 +81,7 @@ def main():
     gravar_histograma(d, saida_png)
     print(f"Gravado: {saida_ply}")
     print(f"Gravado: {saida_png}")
+    print(f"Gravado: {saida_npy}")
 
 
 if __name__ == "__main__":
