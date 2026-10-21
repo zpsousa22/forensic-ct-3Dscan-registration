@@ -197,3 +197,29 @@ def ler_volume(ficheiros):
         # Código do "sistema de coordenadas" do exame. Séries da mesma
         # aquisição partilham-no — útil mais tarde.
     }
+
+def campo_de_visao(ficheiros):
+    """O que a TC 'viu': o círculo de reconstrução (no plano do corte), o primeiro e o último corte,
+    e a posição do doente. Só lê cabeçalhos."""
+    ordenados = espacamento_entre_cortes(ficheiros)["ficheiros_ordenados"]
+    primeiro = pydicom.dcmread(ordenados[0], stop_before_pixels=True)
+    ultimo = pydicom.dcmread(ordenados[-1], stop_before_pixels=True)
+
+    orientacao = np.array([float(x) for x in primeiro.ImageOrientationPatient])
+    if not np.allclose(orientacao, [1, 0, 0, 0, 1, 0], atol=1e-3):
+        raise SerieInconsistente("Cortes não axiais: o campo de visão só está feito para cortes axiais.")
+    # Com cortes axiais "direitos", as colunas andam em x e as linhas em y (LPS).
+
+    linhas, colunas = int(primeiro.Rows), int(primeiro.Columns)
+    passo_linhas, passo_colunas = [float(x) for x in primeiro.PixelSpacing]
+    x0, y0, z_primeiro = [float(v) for v in primeiro.ImagePositionPatient]
+    z_ultimo = float(ultimo.ImagePositionPatient[2])
+    # ImagePositionPatient = onde fica o canto (centro do 1º pixel) de cada corte.
+
+    centro = (x0 + (colunas - 1) * passo_colunas / 2, y0 + (linhas - 1) * passo_linhas / 2)
+    raio = min(colunas * passo_colunas, linhas * passo_linhas) / 2
+    # O círculo de reconstrução é o maior círculo que cabe na imagem quadrada.
+
+    return {"centro_xy_mm": centro, "raio_mm": raio,
+            "z_min_mm": min(z_primeiro, z_ultimo), "z_max_mm": max(z_primeiro, z_ultimo),
+            "posicao_doente": str(primeiro.get("PatientPosition", ""))}

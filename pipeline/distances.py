@@ -49,3 +49,31 @@ def resumo_distancias(distancias):
         "fracao_ate_2mm": float((distancias <= 2).mean()),     # fração (0 a 1) de pontos "verdes"
         "fracao_ate_5mm": float((distancias <= 5).mean()),
     }
+
+# --- zona sobreposta: que pele do scan conta na avaliação (igual para os 9 métodos) ---
+# critérios congelados em 2026-10-09 (ver to-do), antes dos resultados a sério:
+# 1. fora: pele virada para a mesa (o scanner não a vê com o corpo deitado)
+# 2. fora: o que a TC não viu (fora do campo de reconstrução)   <- ainda por fazer
+
+DIRECAO_MESA = {
+    "HFS": (0.0, 1.0, 0.0),   # de barriga para cima: mesa do lado das costas (+y em LPS)
+    "FFS": (0.0, 1.0, 0.0),
+    "HFP": (0.0, -1.0, 0.0),  # de barriga para baixo: mesa do lado da frente (-y)
+    "FFP": (0.0, -1.0, 0.0),
+}
+ANGULO_MESA_GRAUS = 60.0
+
+
+def virados_para_a_mesa(normais, posicao_doente, angulo_max_graus=ANGULO_MESA_GRAUS):
+    """Verdadeiro nos pontos cuja normal aponta para a mesa (a menos de angulo_max da vertical).
+
+    normais: (N, 3), JÁ na orientação da TC (LPS) - ou seja, depois de alinhar o scan.
+    posicao_doente: o PatientPosition do DICOM (HFS, FFS, HFP, FFP).
+    """
+    if posicao_doente not in DIRECAO_MESA:
+        raise ValueError(f"Posição do doente '{posicao_doente}' não suportada "
+                         f"(só {', '.join(DIRECAO_MESA)}): não sei para que lado está a mesa.")
+    mesa = np.array(DIRECAO_MESA[posicao_doente])
+    return np.asarray(normais) @ mesa > np.cos(np.radians(angulo_max_graus))
+    # Produto escalar = cosseno do ângulo entre a normal e a direção da mesa.
+    # Maior que cos(60°) = 0,5 -> a normal aponta para a mesa com menos de 60° de inclinação.
