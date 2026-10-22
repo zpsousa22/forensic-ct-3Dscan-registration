@@ -77,3 +77,11 @@ def virados_para_a_mesa(normais, posicao_doente, angulo_max_graus=ANGULO_MESA_GR
     return np.asarray(normais) @ mesa > np.cos(np.radians(angulo_max_graus))
     # Produto escalar = cosseno do ângulo entre a normal e a direção da mesa.
     # Maior que cos(60°) = 0,5 -> a normal aponta para a mesa com menos de 60° de inclinação.
+
+
+FRACAO_CORONAL = 0.75  # coronal a 80 % da espessura do corpo, a contar da frente
+def plano_coronal(vertices_tc, fracao=FRACAO_CORONAL):
+    """y (LPS) do plano coronal que tira as costas: a 'fracao' da espessura do corpo, a contar da frente."""
+    frente, costas = np.percentile(np.asarray(vertices_tc)[:, 1], [1, 99])
+    # Percentis em vez de mínimo/máximo: um ponto solto não mexe no plano.
+    return float(frente + fracao * (costas - frente))

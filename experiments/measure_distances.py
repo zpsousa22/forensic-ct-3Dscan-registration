@@ -19,7 +19,7 @@ from matplotlib import colormaps
 import numpy as np
 import trimesh
 
-from pipeline.distances import distancia_a_superficie, resumo_distancias
+from pipeline.distances import distancia_a_superficie, resumo_distancias, plano_coronal
 
 ESCALA_MAX_MM = 10.0  # escala de cor fixa, igual para todos os metodos
 HIST_MAX_MM = 50.0    # no histograma, tudo acima disto vai para a ultima barra
@@ -49,12 +49,16 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--stl_tc", default=r"C:\IML\resultados\pele_tc_-500HU_passo1_sem_mesa.stl")
     parser.add_argument("--stl_scan", default=r"C:\IML\resultados\scan_alinhado_pca_p2p.stl")
+    parser.add_argument("--coronal", type=float, default=None,
+                        help="ex.: 0.8 = mede só à frente de um plano coronal a 80 %% da espessura do corpo")
     args = parser.parse_args()
 
     stl_scan = Path(args.stl_scan)
-    saida_ply = stl_scan.with_name(stl_scan.stem + "_distancias.ply")
-    saida_png = stl_scan.with_name(stl_scan.stem + "_histograma.png")
-    saida_npy = stl_scan.with_name(stl_scan.stem + "_distancias.npy")
+    sufixo = "" if args.coronal is None else f"_coronal{args.coronal * 100:.0f}"
+    # Sem --coronal: nomes de sempre. Com --coronal 0.8: tudo acaba em _coronal80, ao lado dos antigos.
+    saida_ply = stl_scan.with_name(stl_scan.stem + "_distancias" + sufixo + ".ply")
+    saida_png = stl_scan.with_name(stl_scan.stem + "_histograma" + sufixo + ".png")
+    saida_npy = stl_scan.with_name(stl_scan.stem + "_distancias" + sufixo + ".npy")
     for saida in (saida_ply, saida_png, saida_npy):
         if saida.exists():
             raise SystemExit(f"Já existe {saida} - não sobrescrevo.")
@@ -67,18 +71,28 @@ def main():
 
     inicio = time.time()
     d = distancia_a_superficie(scan.vertices, malha_tc.vertices, malha_tc.faces)
-    np.save(saida_npy, d.astype(np.float32))
-    # Distâncias armazenadas, uma por vértice do scan para os boxplots lerem sem medir outra ve
-    res = resumo_distancias(d)
+    zona = np.ones(len(d), bool)
+    if args.coronal is not None:
+        y_corte = plano_coronal(malha_tc.vertices, args.coronal)
+        zona = scan.vertices[:, 1] < y_corte
+        print(f"Zona: à frente do coronal y = {y_corte:.0f} mm ({args.coronal:.0%} da espessura) "
+              f"-> {zona.mean():.1%} dos pontos do scan")
+    # Sem --coronal a zona é o scan todo.
+
+    res = resumo_distancias(d[zona])
     print(f"Distâncias scan -> pele da TC ({time.time() - inicio:.0f} s):")
     print(f"  mediana {res['mediana_mm']:.1f} mm | RMS {res['rms_mm']:.1f} mm | "
           f"P95 {res['p95_mm']:.1f} mm | máximo {res['hausdorff_mm']:.1f} mm")
     print(f"  até 2 mm: {res['fracao_ate_2mm']:.1%} | até 5 mm: {res['fracao_ate_5mm']:.1%}")
 
-    pintado = trimesh.Trimesh(scan.vertices, scan.faces,
-                              vertex_colors=cores_por_distancia(d), process=False)
+    np.save(saida_npy, d[zona].astype(np.float32))
+    # Só as distâncias da zona: o boxplot lê isto tal e qual.
+    cores = cores_por_distancia(d)
+    cores[~zona] = (160, 160, 160, 255)
+    # Fora da zona a cinzento, para se ver no Slicer onde o plano cortou.
+    pintado = trimesh.Trimesh(scan.vertices, scan.faces, vertex_colors=cores, process=False)
     pintado.export(saida_ply)
-    gravar_histograma(d, saida_png)
+    gravar_histograma(d[zona], saida_png)
     print(f"Gravado: {saida_ply}")
     print(f"Gravado: {saida_png}")
     print(f"Gravado: {saida_npy}")
