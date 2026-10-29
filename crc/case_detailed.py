@@ -4,7 +4,7 @@ from auth import get_current_user, get_current_role
 from crc.audit import log_audit_event
 from crc.permissions import can
 from datetime import datetime
-from crc.protocol_checks import validate_answers, to_columns, label_for, OBS_PREFIX
+from crc.protocol_checks import validate_answers, to_columns, label_for, OBS_PREFIX, PROTOCOL_VERSION
 from config import get_connection
 from crc.utils import to_db_status, CASE_TABLE, ASSET_TABLE, CT_TABLE, SCAN_TABLE, REGISTRATION_TABLE, MODEL_3D_TABLE, OPERATOR_TABLE
 
@@ -286,13 +286,14 @@ def insert_asset_with_media(case_id, operator_id, date, link, media_type, answer
     try:
         # Só marca a data de preenchimento se houve mesmo respostas
         checks_filled_at = datetime.now() if obs_columns else None
+        protocol_version = PROTOCOL_VERSION if obs_columns else None
 
         cursor.execute(
             f"""
-                INSERT INTO `{ASSET_TABLE}` (case_id, operator_id, date, checks_filled_at)
-                VALUES (%s, %s, %s, %s)
+                INSERT INTO `{ASSET_TABLE}` (case_id, operator_id, date, checks_filled_at, protocol_version)
+                VALUES (%s, %s, %s, %s, %s)
             """,
-            (case_id, operator_id, date, checks_filled_at),
+            (case_id, operator_id, date, checks_filled_at, protocol_version),
         )
         asset_id = cursor.lastrowid  # ID gerado pelo MySQL, necessário para ligar o CT/Scan/Report a este asset
 
