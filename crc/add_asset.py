@@ -146,3 +146,91 @@ def remove_copied_asset(relative_path):
         shutil.rmtree(full_path, ignore_errors=True)
     elif os.path.isfile(full_path):
         os.remove(full_path)
+
+#Função que lê um ficheiro de texto (OBJ ou MTL) e devolve os nomes de ficheiro que aparecem
+# a seguir a uma palavra-chave (ex.: "mtllib" no OBJ, "map_Kd" no MTL), em minúsculas
+def _referenced_names(text_path, keyword):
+    names = []
+    with open(text_path, "r", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            parts = line.strip().split(maxsplit=1)
+            if len(parts) == 2 and parts[0] == keyword:
+                name = parts[1].strip()
+                # Linhas com opções (ex.: "map_Kd -s 1 1 1 textura.png"): o nome é a última palavra
+                if name.startswith("-"):
+                    name = name.split()[-1]
+                names.append(name.lower())
+    return names
+
+
+#Função que confirma que os ficheiros escolhidos são um scan completo e do mesmo scan:
+# 1 OBJ, 1 MTL e as texturas PNG; o OBJ aponta para o MTL escolhido e o MTL para os PNG escolhidos.
+def _check_scan_files(paths):
+    objs = [p for p in paths if p.lower().endswith(".obj")]
+    mtls = [p for p in paths if p.lower().endswith(".mtl")]
+    pngs = [p for p in paths if p.lower().endswith(".png")]
+
+    if len(objs) != 1 or len(mtls) != 1 or not pngs or len(paths) != len(objs) + len(mtls) + len(pngs):
+        return False, "Seleciona os ficheiros do scan: 1 OBJ, 1 MTL e a(s) textura(s) PNG."
+
+    obj, mtl = objs[0], mtls[0]
+    mtl_name = os.path.basename(mtl).lower()
+    if mtl_name not in _referenced_names(obj, "mtllib"):
+        return False, f"O OBJ não aponta para '{os.path.basename(mtl)}'. Os ficheiros não são do mesmo scan."
+
+    textures = set(_referenced_names(mtl, "map_Kd"))
+    if not textures:
+        return False, "O MTL não aponta para nenhuma textura."
+
+    selected = {os.path.basename(p).lower() for p in pngs}
+    missing = textures - selected
+    extra = selected - textures
+    if missing:
+        return False, "Faltam texturas referidas no MTL: " + ", ".join(sorted(missing))
+    if extra:
+        return False, "Estas imagens não são deste scan: " + ", ".join(sorted(extra))
+
+    return True, None
+
+
+#Função para copiar o scan (OBJ + MTL + PNG) para uma pasta própria em assets/ e devolver o
+# caminho relativo do OBJ. Os ficheiros mantêm o nome original (o OBJ e o MTL apontam uns
+# para os outros pelo nome); quem leva o nome novo é a pasta.
+def copy_scan_to_assets(source_paths, case_id, process_number, media_type):
+    if not source_paths:
+        return False, "Nenhum ficheiro selecionado.", None
+
+    ok, message = _check_scan_files(source_paths)
+    if not ok:
+        return False, message, None
+
+    total_bytes = sum(os.path.getsize(p) for p in source_paths)
+
+    folder_name = f"{process_number}_{case_id}"
+    destination_dir = os.path.join(get_assets_dir(), folder_name, media_type)
+    os.makedirs(destination_dir, exist_ok=True)
+
+    # Confirma que há espaço no disco antes de começar (margem de 10%)
+    free_bytes = shutil.disk_usage(destination_dir).free
+    if free_bytes < total_bytes * 1.1:
+        needed_gb = total_bytes / 1024**3
+        free_gb = free_bytes / 1024**3
+        return False, f"Sem espaço no disco: o scan tem {needed_gb:.1f} GB e só há {free_gb:.1f} GB livres.", None
+
+    timestamp = datetime.now().strftime("%d-%m-%Y")
+    destination_path = os.path.join(destination_dir, f"caso{case_id}_{media_type}_{timestamp}")
+    destination_path = _build_unique_destination(destination_path)
+
+    try:
+        os.makedirs(destination_path)
+        for path in source_paths:
+            shutil.copy2(path, destination_path)
+    except OSError as exc:
+        # Se a cópia falhar a meio (ex.: pen retirada), apaga o que já foi copiado
+        shutil.rmtree(destination_path, ignore_errors=True)
+        return False, f"Erro ao copiar o scan: {exc}", None
+
+    obj = next(p for p in source_paths if p.lower().endswith(".obj"))
+    obj_destination = os.path.join(destination_path, os.path.basename(obj))
+    relative_destination = os.path.relpath(obj_destination, get_project_root()).replace("\\", "/")
+    return True, f"Scan copiado com sucesso ({len(source_paths)} ficheiros).", relative_destination

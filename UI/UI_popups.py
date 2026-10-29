@@ -1,9 +1,10 @@
+import os
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from datetime import date
 
 from crc.operator import insert_operator, get_all_users_basic, get_all_operators, get_or_create_operator_for_user
-from crc.add_asset import copy_image_to_assets, copy_folder_to_assets, remove_copied_asset
+from crc.add_asset import copy_image_to_assets, copy_folder_to_assets,copy_scan_to_assets, remove_copied_asset
 from crc.protocol_checks import validate_answers
 from crc.registration import get_case_registrations_for_model, insert_model_3d, get_available_ct_for_registration, get_available_scan_for_registration, insert_registration
 from crc.users import change_own_password
@@ -137,18 +138,28 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
     link_var = tk.StringVar(value="Nenhum ficheiro selecionado")
     ttk.Label(dialog, textvariable=link_var, width=35).grid(row=4, column=1, sticky="w", padx=8, pady=6)
 
-    # Guarda só o caminho de origem; a cópia para assets/ só acontece ao carregar em Guardar
-    selected_source = {"value": None}
+    # Guarda só a origem; a cópia para assets/ só acontece ao carregar em Guardar.
+    # "label" é o texto mostrado no pop-up (a pasta da TC, ou os nomes dos ficheiros do scan).
+    selected_source = {"value": None, "label": ""}
+
     def choose_file():
         if type_options[type_var.get()] == "ct":
             # A TC é uma pasta DICOM (centenas/milhares de ficheiros), não um ficheiro
-            source_path = filedialog.askdirectory(title="Selecionar pasta DICOM da TC", parent=dialog)
+            source = filedialog.askdirectory(title="Selecionar pasta DICOM da TC", parent=dialog)
+            label = source
         else:
-            source_path = filedialog.askopenfilename(title="Selecionar ficheiro", parent=dialog)
-        if not source_path:
+            # O scan são vários ficheiros (OBJ + MTL + PNG): escolhem-se todos de uma vez (Ctrl+clique)
+            source = list(filedialog.askopenfilenames(
+                title="Selecionar OBJ, MTL e PNG do scan (Ctrl+clique)",
+                filetypes=[("Scan 3D", "*.obj *.mtl *.png"), ("Todos os ficheiros", "*.*")],
+                parent=dialog,
+            ))
+            label = ", ".join(os.path.basename(p) for p in source)
+        if not source:
             return
-        selected_source["value"] = source_path
-        link_var.set(source_path)
+        selected_source["value"] = source
+        selected_source["label"] = label
+        link_var.set(label)
 
     ttk.Button(dialog, text="Selecionar", command=choose_file).grid(
         row=5, column=1, sticky="w", padx=8, pady=(0, 6)
@@ -198,10 +209,10 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
         if media_type == "ct":
             ok, message, link = copy_folder_to_assets(source_path, case_id, process_number, folder_name)
         else:
-            ok, message, link = copy_image_to_assets(source_path, case_id, process_number, folder_name)
+            ok, message, link = copy_scan_to_assets(source_path, case_id, process_number, folder_name)
         dialog.config(cursor="")
         if not ok:
-            link_var.set(source_path)
+            link_var.set(selected_source["label"])
             messagebox.showerror("Adicionar Imagem/Exame", message)
             return
 
@@ -210,8 +221,9 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
         )
         if not ok:
             # A BD não gravou: apaga a cópia para não ficar lixo em assets/
-            remove_copied_asset(link)
-            link_var.set(source_path)
+            # Na TC o link é a pasta; no scan o link é o OBJ, por isso apaga-se a pasta onde ele está
+            remove_copied_asset(link if media_type == "ct" else os.path.dirname(link))
+            link_var.set(selected_source["label"])
             messagebox.showerror("Adicionar Imagem/Exame", error_message)
             return
 
