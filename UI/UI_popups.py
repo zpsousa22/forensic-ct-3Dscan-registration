@@ -3,7 +3,8 @@ from tkinter import ttk, filedialog, messagebox
 from datetime import date
 
 from crc.operator import insert_operator, get_all_users_basic, get_all_operators, get_or_create_operator_for_user
-from crc.add_asset import copy_image_to_assets
+from crc.add_asset import copy_image_to_assets, copy_folder_to_assets, remove_copied_asset
+from crc.protocol_checks import validate_answers
 from crc.registration import get_case_registrations_for_model, insert_model_3d, get_available_ct_for_registration, get_available_scan_for_registration, insert_registration
 from crc.users import change_own_password
 from crc.cases import get_all_cases
@@ -132,30 +133,28 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
     ttk.Label(date_frame, text="/").pack(side="left", padx=3)
     ttk.Combobox(date_frame, values=YEAR_OPTIONS, textvariable=year_var, width=6, state="readonly").pack(side="left")
 
-    ttk.Label(dialog, text="Ficheiro:").grid(row=4, column=0, sticky="w", padx=8, pady=6)
+    ttk.Label(dialog, text="Ficheiro/Pasta:").grid(row=4, column=0, sticky="w", padx=8, pady=6)
     link_var = tk.StringVar(value="Nenhum ficheiro selecionado")
     ttk.Label(dialog, textvariable=link_var, width=35).grid(row=4, column=1, sticky="w", padx=8, pady=6)
 
-    selected_relative_path = {"value": None}
-
+    # Guarda só o caminho de origem; a cópia para assets/ só acontece ao carregar em Guardar
+    selected_source = {"value": None}
     def choose_file():
-        case_id, process_number = case_options[case_var.get()]
-        source_path = filedialog.askopenfilename(title="Selecionar ficheiro", parent=dialog)
+        if type_options[type_var.get()] == "ct":
+            # A TC é uma pasta DICOM (centenas/milhares de ficheiros), não um ficheiro
+            source_path = filedialog.askdirectory(title="Selecionar pasta DICOM da TC", parent=dialog)
+        else:
+            source_path = filedialog.askopenfilename(title="Selecionar ficheiro", parent=dialog)
         if not source_path:
             return
-        folder_name = type_var.get()  # "CT" ou "Scan" — mesmo nome da subpasta
-        ok, message, destination = copy_image_to_assets(source_path, case_id, process_number, folder_name)
-        if not ok:
-            messagebox.showerror("Adicionar Imagem/Exame", message)
-            return
-        selected_relative_path["value"] = destination
-        link_var.set(destination)
+        selected_source["value"] = source_path
+        link_var.set(source_path)
 
-    ttk.Button(dialog, text="Selecionar Ficheiro", command=choose_file).grid(
+    ttk.Button(dialog, text="Selecionar", command=choose_file).grid(
         row=5, column=1, sticky="w", padx=8, pady=(0, 6)
     )
 
-        # Perguntas do protocolo — mudam consoante seja CT ou Scan
+    # Perguntas do protocolo — mudam consoante seja CT ou Scan
     checks_frame = ProtocolChecksFrame(dialog, type_options[type_var.get()])
     checks_frame.grid(row=6, column=0, columnspan=2, sticky="ew", padx=8, pady=(8, 4))
 
@@ -163,28 +162,56 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
     if locked_type is None:
         def on_type_changed(_event=None):
             checks_frame.rebuild(type_options[type_var.get()])
+            # Trocar de tipo invalida o que estava escolhido (pasta da TC ≠ ficheiro do scan)
+            selected_source["value"] = None
+            link_var.set("Nenhum ficheiro selecionado")
         type_combo.bind("<<ComboboxSelected>>", on_type_changed)
 
     def save():
         case_id, process_number = case_options.get(case_var.get(), (None, None))
         operator_id = operator_options.get(operator_var.get())
         media_type = type_options.get(type_var.get())
-        link = selected_relative_path["value"]
+        source_path = selected_source["value"]
 
         if case_id is None or operator_id is None:
             messagebox.showwarning("Adicionar Imagem/Exame", "Escolhe um caso e um operador.")
             return
 
-        if not link:
-            messagebox.showwarning("Adicionar Imagem/Exame", "Seleciona um ficheiro.")
+        if not source_path:
+            messagebox.showwarning("Adicionar Imagem/Exame", "Seleciona um ficheiro ou pasta.")
+            return
+
+        # Valida as respostas ANTES de copiar: não vale a pena copiar 2 GB para depois falhar
+        answers = checks_frame.get_values()
+        ok, error_message = validate_answers(media_type, answers)
+        if not ok:
+            messagebox.showerror("Adicionar Imagem/Exame", error_message)
             return
 
         exam_date = f"{year_var.get()}-{month_var.get()}-{day_var.get()}"
 
+        # Cópia para assets/ — a TC pode demorar minutos e a janela fica parada até acabar
+        link_var.set("A copiar... não feches a janela")
+        dialog.config(cursor="watch")
+        dialog.update_idletasks()
+        folder_name = type_var.get()  # "CT" ou "Scan" — mesmo nome da subpasta
+        if media_type == "ct":
+            ok, message, link = copy_folder_to_assets(source_path, case_id, process_number, folder_name)
+        else:
+            ok, message, link = copy_image_to_assets(source_path, case_id, process_number, folder_name)
+        dialog.config(cursor="")
+        if not ok:
+            link_var.set(source_path)
+            messagebox.showerror("Adicionar Imagem/Exame", message)
+            return
+
         ok, error_message = insert_asset_with_media(
-            case_id, operator_id, exam_date, link, media_type, checks_frame.get_values()
+            case_id, operator_id, exam_date, link, media_type, answers
         )
         if not ok:
+            # A BD não gravou: apaga a cópia para não ficar lixo em assets/
+            remove_copied_asset(link)
+            link_var.set(source_path)
             messagebox.showerror("Adicionar Imagem/Exame", error_message)
             return
 

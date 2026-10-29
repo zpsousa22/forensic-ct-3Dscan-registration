@@ -70,3 +70,79 @@ def copy_image_to_assets(source_image_path, case_id, process_number, media_type)
         return True, "Imagem adicionada com sucesso.", relative_destination
     except OSError as exc:
         return False, f"Erro ao copiar imagem: {exc}", None
+
+#Função que verifica se um ficheiro é DICOM: os ficheiros DICOM têm a palavra "DICM"
+def _is_dicom_file(path):
+    try:
+        with open(path, "rb") as f:
+            f.seek(128)
+            return f.read(4) == b"DICM"
+    except OSError:
+        return False
+
+
+#Função que percorre uma pasta (e subpastas) e devolve (n.º de ficheiros DICOM, tamanho total em bytes)
+def _scan_dicom_folder(folder):
+    n_dicom = 0
+    total_bytes = 0
+    for root, _dirs, files in os.walk(folder):
+        for name in files:
+            path = os.path.join(root, name)
+            total_bytes += os.path.getsize(path)
+            if _is_dicom_file(path):
+                n_dicom += 1
+    return n_dicom, total_bytes
+
+
+#Função para copiar a pasta DICOM da TC para a pasta de assets do caso e devolver o caminho relativo.
+# A pasta é copiada inteira (com subpastas); os ficheiros lá dentro mantêm o nome original.
+def copy_folder_to_assets(source_folder, case_id, process_number, media_type):
+    if not source_folder:
+        return False, "Nenhuma pasta selecionada.", None
+
+    if not os.path.isdir(source_folder):
+        return False, "A pasta selecionada não existe.", None
+
+    n_dicom, total_bytes = _scan_dicom_folder(source_folder)
+    if n_dicom == 0:
+        return False, "A pasta selecionada não tem ficheiros DICOM.", None
+
+    # Mesmo formato de nome usado em create_case_folders - tem de coincidir
+    folder_name = f"{process_number}_{case_id}"
+    destination_dir = os.path.join(get_assets_dir(), folder_name, media_type)
+    os.makedirs(destination_dir, exist_ok=True)
+
+    # Confirma que há espaço no disco antes de começar (margem de 10%)
+    free_bytes = shutil.disk_usage(destination_dir).free
+    if free_bytes < total_bytes * 1.1:
+        needed_gb = total_bytes / 1024**3
+        free_gb = free_bytes / 1024**3
+        return False, f"Sem espaço no disco: a pasta tem {needed_gb:.1f} GB e só há {free_gb:.1f} GB livres.", None
+
+    timestamp = datetime.now().strftime("%d-%m-%Y")
+    destination_path = os.path.join(destination_dir, f"caso{case_id}_{media_type}_{timestamp}")
+    destination_path = _build_unique_destination(destination_path)
+
+    try:
+        shutil.copytree(source_folder, destination_path)
+    except OSError as exc:
+        # Se a cópia falhar a meio (ex.: pen retirada), apaga o que já foi copiado
+        shutil.rmtree(destination_path, ignore_errors=True)
+        return False, f"Erro ao copiar a pasta: {exc}", None
+
+    relative_destination = os.path.relpath(destination_path, get_project_root()).replace("\\", "/")
+    return True, f"Pasta copiada com sucesso ({n_dicom} ficheiros DICOM).", relative_destination
+
+#Função que apaga uma cópia feita para assets/ (ficheiro ou pasta), a partir do caminho relativo gravado.
+# Usada quando a gravação na BD falha depois da cópia, para não ficar lixo em assets/.
+def remove_copied_asset(relative_path):
+    if not relative_path:
+        return
+    full_path = os.path.abspath(os.path.join(get_project_root(), relative_path))
+    # Segurança: só apaga coisas que estejam dentro da pasta assets/
+    if not full_path.startswith(os.path.abspath(get_assets_dir())):
+        return
+    if os.path.isdir(full_path):
+        shutil.rmtree(full_path, ignore_errors=True)
+    elif os.path.isfile(full_path):
+        os.remove(full_path)
