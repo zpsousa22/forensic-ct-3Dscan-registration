@@ -37,14 +37,16 @@ class ProtocolChecksFrame(ttk.LabelFrame):
         var = tk.StringVar(value="")  # vazio = ainda não respondeu
         botoes = ttk.Frame(linha)
         botoes.grid(row=0, column=1, sticky="e", padx=(10, 0))
-        ttk.Radiobutton(
+        botao_sim = ttk.Radiobutton(
             botoes, text="Sim", value="sim", variable=var,
             command=lambda c=codigo: self._on_resposta(c),
-        ).pack(side="left")
-        ttk.Radiobutton(
+        )
+        botao_sim.pack(side="left")
+        botao_nao = ttk.Radiobutton(
             botoes, text="Não", value="nao", variable=var,
             command=lambda c=codigo: self._on_resposta(c),
-        ).pack(side="left", padx=(8, 0))
+        )
+        botao_nao.pack(side="left", padx=(8, 0))
 
         # A caixa de nota existe desde o início mas só aparece quando a resposta é "Sim"
         nota_frame = ttk.Frame(self)
@@ -53,7 +55,10 @@ class ProtocolChecksFrame(ttk.LabelFrame):
         nota.pack(fill="x")
         nota_frame.grid_remove()
 
-        self._linhas[codigo] = {"var": var, "nota_frame": nota_frame, "nota": nota}
+        self._linhas[codigo] = {
+            "var": var, "nota_frame": nota_frame, "nota": nota,
+            "botoes": (botao_sim, botao_nao),
+        }
 
     def _on_resposta(self, codigo):
         campos = self._linhas.get(codigo)
@@ -87,3 +92,12 @@ class ProtocolChecksFrame(ttk.LabelFrame):
             else:
                 campos["var"].set("nao")
                 campos["nota_frame"].grid_remove()
+
+
+    #Função que bloqueia o bloco para só se poder ler (pop-up do protocolo).
+    # Chamar DEPOIS do set_values: com a caixa de nota bloqueada já não se consegue escrever lá dentro.
+    def set_read_only(self):
+        for campos in self._linhas.values():
+            for botao in campos["botoes"]:
+                botao.state(["disabled"])
+            campos["nota"].configure(state="disabled")

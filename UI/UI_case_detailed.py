@@ -5,7 +5,7 @@ from auth import get_current_role
 from crc.case_detailed import get_case_by_id, get_case_ct_rows, get_case_model_rows, get_case_scan_rows, toggle_case_status, update_case_details
 from crc.permissions import can
 from crc.registration import get_case_registration_rows
-from UI.UI_popups import open_model3d_popup, open_registration_popup, open_exam_popup, show_success
+from UI.UI_popups import open_model3d_popup, open_registration_popup, open_exam_popup, show_success, open_protocol_view_popup
 from UI.UI_utils import open_file_external, is_valid_age, DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS
 from UI.UI_theme import FONT_SUBTITLE
 
@@ -144,6 +144,14 @@ class CaseDetailedView:
         self.ct_table = self._create_media_table(self.ct_frame, with_protocol=True)
         self.registration_table = self._create_media_table(self.registration_frame)
         self.model_table = self._create_media_table(self.model_frame)
+
+        # Coluna Protocolo: mãozinha ao passar o rato, clique abre o pop-up com as respostas,
+        # e as linhas a rejeitar ficam a vermelho
+        for table, media_type in ((self.ct_table, "ct"), (self.scanner_table, "scan")):
+            table.bind("<Motion>", lambda e, t=table: self._on_protocol_hover(e, t))
+            table.bind("<Leave>", lambda e, t=table: t.configure(cursor=""))
+            table.bind("<ButtonRelease-1>", lambda e, t=table, m=media_type: self._on_protocol_click(e, t, m))
+            table.tag_configure("rejeitar", foreground="#b91c1c")
         
     def _build_info_panel(self, parent):
         labels = [
@@ -271,10 +279,12 @@ class CaseDetailedView:
                 asset_id, media_date, media_operator, media_reference, protocol = row
                 extra = (protocol,)
                 iid = str(asset_id)  # identificação escondida da linha, para o pop-up do protocolo
+                tags = ("rejeitar",) if "rejeitar" in protocol else ()
             else:
                 media_date, media_operator, media_reference = row
                 extra = ()
                 iid = None  # o tkinter dá uma identificação automática
+                tags = ()
             table.insert(
                 "",
                 tk.END,
@@ -284,7 +294,28 @@ class CaseDetailedView:
                     "" if media_operator is None else str(media_operator),
                     "" if media_reference is None else str(media_reference),
                 ) + extra,
+                tags=tags,
             )
+
+    #Função que devolve o asset_id da linha se o rato estiver em cima da célula "Protocolo"
+    # de um exame; senão devolve None
+    def _protocol_cell_at(self, event, table):
+        if table.identify_region(event.x, event.y) != "cell":
+            return None
+        coluna = table.identify_column(event.x)  # "#1", "#2", ... pela ordem em que aparecem
+        if table.column(coluna, "id") != "protocol":
+            return None
+        linha = table.identify_row(event.y)
+        # Só as linhas de exames têm o asset_id (um número) como identificação
+        return linha if linha.isdigit() else None
+
+    def _on_protocol_hover(self, event, table):
+        table.configure(cursor="hand2" if self._protocol_cell_at(event, table) else "")
+
+    def _on_protocol_click(self, event, table, media_type):
+        asset_id = self._protocol_cell_at(event, table)
+        if asset_id:
+            open_protocol_view_popup(self.frame, int(asset_id), media_type)
 
     def _load_ct_rows(self):
         if self.case_id is None:

@@ -5,11 +5,11 @@ from datetime import date
 
 from crc.operator import insert_operator, get_all_users_basic, get_all_operators, get_or_create_operator_for_user
 from crc.add_asset import copy_image_to_assets, copy_folder_to_assets,copy_scan_to_assets, remove_copied_asset
-from crc.protocol_checks import validate_answers
+from crc.protocol_checks import validate_answers, label_for, REJECTION_CHECKS
 from crc.registration import get_case_registrations_for_model, insert_model_3d, get_available_ct_for_registration, get_available_scan_for_registration, insert_registration
 from crc.users import change_own_password
 from crc.cases import get_all_cases
-from crc.case_detailed import insert_asset_with_media
+from crc.case_detailed import insert_asset_with_media, get_exam_protocol
 from UI.UI_utils import DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS, is_valid_password
 from UI.UI_theme import FONT_BODY
 from UI.UI_protocol_checks import ProtocolChecksFrame
@@ -231,6 +231,51 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
         on_saved()
 
     ttk.Button(dialog, text="Guardar", command=save).grid(row=7, column=0, columnspan=2, pady=(10, 8))
+
+#Pop-up só de leitura com as respostas do protocolo de um exame (CT ou Scan)
+def open_protocol_view_popup(parent, asset_id, media_type):
+    dados = get_exam_protocol(asset_id, media_type)
+    if dados is None:
+        messagebox.showerror("Protocolo", "Não foi possível obter as respostas deste exame.")
+        return
+    if dados["versao"] is None:
+        messagebox.showinfo("Protocolo", "Este exame foi registado sem protocolo.")
+        return
+
+    titulo = "CT" if media_type == "ct" else "Scan"
+    dialog = tk.Toplevel(parent)
+    dialog.title(f"Protocolo — {titulo}")
+    dialog.resizable(False, False)
+    dialog.transient(parent)
+    dialog.grab_set()
+
+    # Cabeçalho: versão e quando foi preenchido
+    preenchido = dados["preenchido_em"]
+    texto_data = preenchido.strftime("%d/%m/%Y %H:%M") if preenchido else "—"
+    ttk.Label(dialog, text=f"Protocolo v{dados['versao']} · preenchido a {texto_data}").grid(
+        row=0, column=0, sticky="w", padx=10, pady=(10, 4)
+    )
+
+    # Aviso em destaque se algum "Sim" for critério de rejeição do protocolo
+    rejeicoes = [
+        label_for(codigo) for codigo, nota in dados["notas"].items()
+        if nota and codigo in REJECTION_CHECKS
+    ]
+    if rejeicoes:
+        tk.Label(
+            dialog,
+            text="⚠ Segundo o protocolo, este exame não deve ser considerado:\n" + "\n".join(rejeicoes),
+            fg="#b91c1c", font=(FONT_BODY[0], FONT_BODY[1], "bold"),
+            justify="left", wraplength=420,
+        ).grid(row=1, column=0, sticky="w", padx=10, pady=(0, 6))
+
+    # O mesmo bloco de perguntas do formulário, com as respostas e bloqueado
+    bloco = ProtocolChecksFrame(dialog, media_type)
+    bloco.grid(row=2, column=0, sticky="ew", padx=10, pady=4)
+    bloco.set_values(dados["notas"])
+    bloco.set_read_only()
+
+    ttk.Button(dialog, text="Fechar", command=dialog.destroy).grid(row=3, column=0, pady=(8, 10))
 
 def open_model3d_popup(parent, case_id, process_number, on_saved):
     registrations = get_case_registrations_for_model(case_id)

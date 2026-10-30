@@ -217,9 +217,46 @@ def _get_case_exam_rows(case_id, media_type):
 def get_case_ct_rows(case_id):
     return _get_case_exam_rows(case_id, "ct")
 
-
 def get_case_scan_rows(case_id):
     return _get_case_exam_rows(case_id, "scan")
+
+#Função que vai buscar as respostas do protocolo de UM exame, para o pop-up do protocolo.
+# Devolve {"versao", "preenchido_em", "notas": {codigo: nota ou None}}, ou None se não encontrar.
+def get_exam_protocol(asset_id, media_type):
+    child_table = CT_TABLE if media_type == "ct" else SCAN_TABLE
+    codigos = [codigo for codigo, _texto in get_checks(media_type)]
+    # As colunas obs_* vêm do catálogo em protocol_checks.py, não do utilizador
+    obs_sql = ", ".join(f"c.`{column_for(codigo)}`" for codigo in codigos)
+
+    conn = get_connection()
+    if conn is None:
+        return None
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            f"""
+                SELECT a.protocol_version, a.checks_filled_at, {obs_sql}
+                FROM `{ASSET_TABLE}` a
+                INNER JOIN `{child_table}` c ON c.asset_id = a.asset_id
+                WHERE a.asset_id = %s
+            """,
+            (asset_id,),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            return None
+        return {
+            "versao": row[0],
+            "preenchido_em": row[1],
+            "notas": dict(zip(codigos, row[2:])),
+        }
+    except Exception as e:
+        print("Erro ao obter o protocolo do exame:", e)
+        return None
+    finally:
+        cursor.close()
+        conn.close()
 
 
 def get_case_model_rows(case_id):
