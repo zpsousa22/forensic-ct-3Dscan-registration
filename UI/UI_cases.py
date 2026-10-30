@@ -368,7 +368,23 @@ def show_cases_page(parent, user_id):
         form_page.pack_forget()
         list_page.pack(fill="both", expand=True, pady=(0, 15))
 
-    def on_open_case_double_click(_event):
+     #Função que devolve o case_id da linha debaixo do rato, ou None se ali não houver um caso
+    # (cabeçalho, espaço vazio por baixo das linhas)
+    def case_at(event):
+        if cases_table.identify_region(event.x, event.y) != "cell":
+            return None
+        case_id = cases_table.identify_row(event.y)
+        return case_id if case_id in case_map else None
+
+    def on_cases_hover(event):
+        cases_table.configure(cursor="hand2" if case_at(event) else "")
+
+    def on_case_click(event):
+        case_id = case_at(event)
+        if case_id is None:
+            return
+        cases_table.selection_set(case_id)
+        selected_case_id.set(case_id)
         open_case_detail()
 
     def on_insert():
@@ -411,7 +427,10 @@ def show_cases_page(parent, user_id):
             messagebox.showerror("Erro ao inserir caso", error_message or "Não foi possível inserir o caso.")
 
     cases_table.bind("<<TreeviewSelect>>", on_select_case)
-    cases_table.bind("<Double-1>", on_open_case_double_click)
+     # Um clique numa linha abre o caso; a mãozinha mostra que se pode clicar
+    cases_table.bind("<Motion>", on_cases_hover)
+    cases_table.bind("<Leave>", lambda _e: cases_table.configure(cursor=""))
+    cases_table.bind("<ButtonRelease-1>", on_case_click)
 
     ttk.Button(buttons_frame, text="Inserir", command=on_insert).pack(side="left", padx=5)
     ttk.Button(buttons_frame, text="Limpar", command=clear_form).pack(side="left", padx=5)
