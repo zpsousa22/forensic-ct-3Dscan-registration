@@ -22,7 +22,6 @@ OBS_PREFIX = "obs_"
 CHECKS = {
     "ct": [
         ("param_change",        "Houve alteração aos parâmetros do protocolo?"),
-        ("manipulacao",         "Houve manipulação do corpo?"),
         ("corpo_nao_exposto",   "O corpo estava tapado, para além da fita/pano da bacia?"),
         ("sem_fita",            "A fita da TC estava ausente?"),
         ("bracos_fora_posicao", "Algum braço estava fora da posição correta?"),
@@ -33,7 +32,7 @@ CHECKS = {
     ],
     "scan": [
         ("param_change",        "Houve alteração aos parâmetros do protocolo?"),
-        ("manipulacao",         "Houve manipulação do corpo?"),
+        ("manipulacao",         "Houve manipulação do corpo entre TC e o Scan?"),
         ("corpo_nao_exposto",   "O corpo estava tapado, para além da fita/pano da bacia?"),
         ("perda_rastreio",      "Houve perdas de rastreio?"),
         ("sem_fecho_circuito",  "Faltou fazer o fecho de circuito?"),
@@ -42,7 +41,7 @@ CHECKS = {
     ],
 }
 # Perguntas em que basta o "Sim": a caixa de nota aparece, mas pode ficar vazia
-OPTIONAL_NOTE = {"sem_fita", "sem_fecho_circuito"}
+OPTIONAL_NOTE = {"sem_fita", "sem_fecho_circuito", "manipulacao", "outras"}
 
 # Texto de cada pergunta, para mostrar respostas já gravadas sem ter de saber a
 # modalidade. Se um dia uma pergunta sair do protocolo, o texto dela fica aqui
@@ -115,3 +114,19 @@ def to_columns(media_type, answers):
         else:
             valores[column_for(codigo)] = None
     return valores
+
+# Perguntas cujo "Sim" é critério de rejeição do protocolo: o exame não deve ser considerado
+REJECTION_CHECKS = {"corpo_nao_exposto", "fov_incompleto"}
+
+
+#Função que resume as respostas de um exame num texto curto, para a coluna "Protocolo".
+# `notes` é {codigo: nota ou None}, como vem da BD. Sem versão = exame sem protocolo.
+def protocol_summary(protocol_version, notes):
+    if protocol_version is None:
+        return "—"
+    registos = [codigo for codigo, nota in notes.items() if nota]
+    if any(codigo in REJECTION_CHECKS for codigo in registos):
+        return f"v{protocol_version} · ⚠ rejeitar"
+    if not registos:
+        return f"v{protocol_version} · OK"
+    return f"v{protocol_version} · {len(registos)} registo(s)"
