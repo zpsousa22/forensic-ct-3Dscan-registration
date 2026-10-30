@@ -4,7 +4,7 @@ from auth import get_current_user, get_current_role
 from crc.audit import log_audit_event
 from crc.permissions import can
 from datetime import datetime
-from crc.protocol_checks import validate_answers, to_columns, label_for, OBS_PREFIX, PROTOCOL_VERSION
+from crc.protocol_checks import validate_answers, to_columns, label_for, OBS_PREFIX, PROTOCOL_VERSION, get_checks, column_for, protocol_summary
 from config import get_connection
 from crc.utils import to_db_status, CASE_TABLE, ASSET_TABLE, CT_TABLE, SCAN_TABLE, REGISTRATION_TABLE, MODEL_3D_TABLE, OPERATOR_TABLE
 
@@ -176,7 +176,15 @@ def toggle_case_status(case_id):
         conn.close()
 
 
-def get_case_ct_rows(case_id):
+#Função comum para as tabelas de CT e de Scan do detalhe do caso.
+# Devolve, por exame: (asset_id, data, operador, caminho, resumo do protocolo).
+def _get_case_exam_rows(case_id, media_type):
+    child_table = CT_TABLE if media_type == "ct" else SCAN_TABLE
+    child_id = "ct_id" if media_type == "ct" else "scan_id"
+    codigos = [codigo for codigo, _texto in get_checks(media_type)]
+    # As colunas obs_* vêm do catálogo em protocol_checks.py, não do utilizador
+    obs_sql = ", ".join(f"c.`{column_for(codigo)}`" for codigo in codigos)
+
     conn = get_connection()
     if conn is None:
         return []
@@ -184,46 +192,34 @@ def get_case_ct_rows(case_id):
     cursor = conn.cursor()
     try:
         query = f"""
-            SELECT a.date, o.name, c.link
+            SELECT a.asset_id, a.date, o.name, c.link, a.protocol_version, {obs_sql}
             FROM `{ASSET_TABLE}` a
             INNER JOIN `{OPERATOR_TABLE}` o ON o.operator_id = a.operator_id
-            INNER JOIN `{CT_TABLE}` c ON c.asset_id = a.asset_id
+            INNER JOIN `{child_table}` c ON c.asset_id = a.asset_id
             WHERE a.case_id = %s
-            ORDER BY a.date DESC, c.ct_id DESC
+            ORDER BY a.date DESC, c.{child_id} DESC
         """
         cursor.execute(query, (case_id,))
-        return cursor.fetchall()
+        linhas = []
+        for row in cursor.fetchall():
+            asset_id, data, operador, link, versao = row[:5]
+            notas = dict(zip(codigos, row[5:]))
+            linhas.append((asset_id, data, operador, link, protocol_summary(versao, notas)))
+        return linhas
     except Exception as e:
-        print("Erro ao listar CT do caso:", e)
+        print(f"Erro ao listar exames ({media_type}) do caso:", e)
         return []
     finally:
         cursor.close()
         conn.close()
+
+
+def get_case_ct_rows(case_id):
+    return _get_case_exam_rows(case_id, "ct")
 
 
 def get_case_scan_rows(case_id):
-    conn = get_connection()
-    if conn is None:
-        return []
-
-    cursor = conn.cursor()
-    try:
-        query = f"""
-            SELECT a.date, o.name, s.link
-            FROM `{ASSET_TABLE}` a
-            INNER JOIN `{OPERATOR_TABLE}` o ON o.operator_id = a.operator_id
-            INNER JOIN `{SCAN_TABLE}` s ON s.asset_id = a.asset_id
-            WHERE a.case_id = %s
-            ORDER BY a.date DESC, s.scan_id DESC
-        """
-        cursor.execute(query, (case_id,))
-        return cursor.fetchall()
-    except Exception as e:
-        print("Erro ao listar scans do caso:", e)
-        return []
-    finally:
-        cursor.close()
-        conn.close()
+    return _get_case_exam_rows(case_id, "scan")
 
 
 def get_case_model_rows(case_id):

@@ -50,7 +50,7 @@ class CaseDetailedView:
 
         content = ttk.Frame(self.frame)
         content.pack(fill="both", expand=True)
-        content.columnconfigure(0, weight=1)
+        content.columnconfigure(0, weight=0)
         content.columnconfigure(1, weight=2)
         content.rowconfigure(0, weight=1)
 
@@ -140,8 +140,8 @@ class CaseDetailedView:
             self.registration_add_button.configure(state="disabled")
             self.model_add_button.configure(state="disabled")
 
-        self.scanner_table = self._create_media_table(self.scanner_frame)
-        self.ct_table = self._create_media_table(self.ct_frame)
+        self.scanner_table = self._create_media_table(self.scanner_frame, with_protocol=True)
+        self.ct_table = self._create_media_table(self.ct_frame, with_protocol=True)
         self.registration_table = self._create_media_table(self.registration_frame)
         self.model_table = self._create_media_table(self.model_frame)
         
@@ -218,16 +218,38 @@ class CaseDetailedView:
 
         parent.grid_columnconfigure(1, weight=1)
 
-    def _create_media_table(self, parent):
+    def _create_media_table(self, parent, with_protocol=False):
+        # CT e Scan levam a coluna "Protocolo"; Alinhamentos e Modelos 3D não
         columns = ("date", "operator", "reference")
-        table = ttk.Treeview(parent, columns=columns, show="headings", height=6, selectmode="browse")
+        if with_protocol:
+            columns += ("protocol",)
+
+        # Barra para andar para o lado (o caminho da Referência é comprido).
+        # Tem de ser arrumada ANTES da tabela, para ficar por baixo dela.
+        xscroll = ttk.Scrollbar(parent, orient="horizontal")
+        xscroll.pack(side="bottom", fill="x")
+
+        table = ttk.Treeview(
+            parent, columns=columns, show="headings", height=6,
+            selectmode="browse", xscrollcommand=xscroll.set,
+        )
+        xscroll.configure(command=table.xview)
+
         table.heading("date", text="Data")
         table.heading("operator", text="Operador")
         table.heading("reference", text="Referência")
 
-        table.column("date", width=120, anchor="center", stretch=True)
-        table.column("operator", width=150, anchor="w", stretch=True)
-        table.column("reference", width=180, anchor="w", stretch=True)
+        table.column("date", width=95, anchor="center", stretch=False)
+        table.column("operator", width=110, anchor="w", stretch=False)
+        # A Referência nunca encolhe abaixo dos 380 px, para o caminho caber; a barra mostra o resto
+        table.column("reference", width=380, minwidth=380, anchor="w", stretch=True)
+
+        if with_protocol:
+            table.heading("protocol", text="Protocolo")
+            table.column("protocol", width=125, anchor="center", stretch=False)
+            # Mostra o Protocolo antes da Referência, sem mudar a ordem dos valores
+            # (o "Visualizar" continua a ler o caminho na 3.ª posição)
+            table.configure(displaycolumns=("date", "operator", "protocol", "reference"))
 
         table.pack(fill="both", expand=True)
         table.insert("", tk.END, values=("-", "-", "Sem registos nesta fase"))
@@ -243,15 +265,25 @@ class CaseDetailedView:
             return
 
         for row in rows:
-            media_date, media_operator, media_reference = row
+            # CT e Scan trazem (asset_id, data, operador, caminho, resumo do protocolo);
+            # Alinhamentos e Modelos 3D trazem só (data, operador, caminho)
+            if len(row) == 5:
+                asset_id, media_date, media_operator, media_reference, protocol = row
+                extra = (protocol,)
+                iid = str(asset_id)  # identificação escondida da linha, para o pop-up do protocolo
+            else:
+                media_date, media_operator, media_reference = row
+                extra = ()
+                iid = None  # o tkinter dá uma identificação automática
             table.insert(
                 "",
                 tk.END,
+                iid=iid,
                 values=(
                     "" if media_date is None else str(media_date),
                     "" if media_operator is None else str(media_operator),
                     "" if media_reference is None else str(media_reference),
-                ),
+                ) + extra,
             )
 
     def _load_ct_rows(self):

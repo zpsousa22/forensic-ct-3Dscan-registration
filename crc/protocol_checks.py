@@ -41,7 +41,7 @@ CHECKS = {
     ],
 }
 # Perguntas em que basta o "Sim": a caixa de nota aparece, mas pode ficar vazia
-OPTIONAL_NOTE = {"sem_fita", "sem_fecho_circuito", "manipulacao", "outras"}
+OPTIONAL_NOTE = {"sem_fita", "sem_fecho_circuito"}
 
 # Texto de cada pergunta, para mostrar respostas já gravadas sem ter de saber a
 # modalidade. Se um dia uma pergunta sair do protocolo, o texto dela fica aqui
@@ -116,7 +116,7 @@ def to_columns(media_type, answers):
     return valores
 
 # Perguntas cujo "Sim" é critério de rejeição do protocolo: o exame não deve ser considerado
-REJECTION_CHECKS = {"corpo_nao_exposto", "fov_incompleto"}
+REJECTION_CHECKS = {"corpo_nao_exposto", "fov_incompleto", "manipulacao"}
 
 
 #Função que resume as respostas de um exame num texto curto, para a coluna "Protocolo".
