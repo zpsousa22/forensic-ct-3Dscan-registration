@@ -7,7 +7,10 @@ from crc.permissions import can
 from crc.add_asset import get_assets_dir, get_project_root
 from pipeline.align import run_alignment
 from config import get_connection
-from crc.utils import ASSET_TABLE, CT_TABLE, SCAN_TABLE, REGISTRATION_TABLE, MODEL_3D_TABLE, OPERATOR_TABLE
+from crc.utils import ASSET_TABLE, CT_TABLE, SCAN_TABLE, REGISTRATION_TABLE, MODEL_3D_TABLE, OPERATOR_TABLE, CASE_TABLE, CT_SERIES_TABLE, REGISTRATION_METRIC_TABLE
+import json
+from datetime import date, datetime
+from pathlib import Path
 
 
 # Função que devolve todos os CT deste caso, para escolher na registration
@@ -221,6 +224,200 @@ def get_link_by_id(table_name, id_column, id_value):
     except Exception as e:
         print("Erro ao obter link:", e)
         return None
+    finally:
+        cursor.close()
+        conn.close()
+
+
+#Função que junta tudo o que é preciso para alinhar um par TC + scan: caminhos, série de superfície,
+# caso, intervalo TC -> scan e onde guardar a pele. Devolve (dicionário, None) ou (None, mensagem).
+def get_alignment_inputs(ct_id, scan_id):
+    conn = get_connection()
+    if conn is None:
+        return None, "Não foi possível ligar à base de dados."
+
+    cursor = conn.cursor()
+    try:
+        # A TC e o caso a que pertence
+        cursor.execute(
+            f"""
+                SELECT c.link, a.case_id, k.process_number
+                FROM `{CT_TABLE}` c
+                INNER JOIN `{ASSET_TABLE}` a ON a.asset_id = c.asset_id
+                INNER JOIN `{CASE_TABLE}` k ON k.case_id = a.case_id
+                WHERE c.ct_id = %s
+            """,
+            (ct_id,),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            return None, "A TC escolhida já não existe."
+        ct_link, case_id, process_number = row
+
+        # A série de superfície dessa TC (escolhida automaticamente ao registar)
+        cursor.execute(
+            f"""
+                SELECT ct_series_id, series_uid, acquisition_datetime
+                FROM `{CT_SERIES_TABLE}`
+                WHERE ct_id = %s AND is_surface_series = 1
+            """,
+            (ct_id,),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            return None, "Esta TC não tem série de superfície. É preciso ler as séries da TC primeiro."
+        ct_series_id, series_uid, ct_datetime = row
+
+        # O scan: o OBJ, o dia e a hora de início
+        cursor.execute(
+            f"""
+                SELECT s.link, a.date, s.scan_start_time
+                FROM `{SCAN_TABLE}` s
+                INNER JOIN `{ASSET_TABLE}` a ON a.asset_id = s.asset_id
+                WHERE s.scan_id = %s
+            """,
+            (scan_id,),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            return None, "O scan escolhido já não existe."
+        scan_link, scan_date, scan_start = row
+
+        # Intervalo TC -> scan, em minutos (vazio se faltar alguma das horas).
+        # O MySQL devolve a hora do scan como "tempo desde a meia-noite" (timedelta).
+        interval_min = None
+        if ct_datetime is not None and scan_date is not None and scan_start is not None:
+            scan_datetime = datetime.combine(scan_date, datetime.min.time()) + scan_start
+            interval_min = round((scan_datetime - ct_datetime).total_seconds() / 60)
+
+        # Quantas TCs tem o caso: se houver mais do que uma, o nome da pele leva o n.º da TC
+        cursor.execute(
+            f"""
+                SELECT COUNT(*) FROM `{CT_TABLE}` c
+                INNER JOIN `{ASSET_TABLE}` a ON a.asset_id = c.asset_id
+                WHERE a.case_id = %s
+            """,
+            (case_id,),
+        )
+        n_cts = cursor.fetchone()[0]
+
+        root = Path(get_project_root())
+        registration_dir = Path(get_assets_dir()) / f"{process_number}_{case_id}" / "Registration"
+        nome_pele = f"pele_tc_{process_number}" + (f"_tc{ct_id}" if n_cts > 1 else "") + ".stl"
+
+        return {
+            "ct_id": ct_id,
+            "scan_id": scan_id,
+            "case_id": case_id,
+            "process_number": process_number,
+            "ct_folder": str(root / ct_link),
+            "ct_series_id": ct_series_id,
+            "series_uid": series_uid,
+            "scan_obj": str(root / scan_link),
+            "interval_min": interval_min,
+            "registration_dir": str(registration_dir),
+            "skin_stl": str(registration_dir / nome_pele),
+        }, None
+    except Exception as e:
+        print("Erro ao preparar o alinhamento:", e)
+        return None, "Erro ao preparar o alinhamento."
+    finally:
+        cursor.close()
+        conn.close()
+
+
+#Função que converte o que o JSON não sabe escrever sozinho (arrays e números do numpy)
+def _para_json(obj):
+    if hasattr(obj, "tolist"):
+        return obj.tolist()
+    return str(obj)
+
+
+#Função que grava o resultado de UMA receita: ficheiro JSON + linha na registration +
+# avaliação no scan todo na registration_metric, tudo na mesma transação.
+# Devolve (True, None, registration_id) ou (False, mensagem, None).
+def save_alignment_result(run_id, inputs, resultado, operator_id):
+    if not can(get_current_role(), "assets_editar"):
+        return False, "Não tens permissão para adicionar alinhamentos.", None
+
+    # 1) O ficheiro JSON com tudo, na pasta Registration do caso
+    receita = resultado["receita"].replace("+", "_")
+    caminho_json = Path(inputs["registration_dir"]) / f"alinhamento_{inputs['process_number']}_{receita}_{run_id[:8]}.json"
+    try:
+        caminho_json.parent.mkdir(parents=True, exist_ok=True)
+        with open(caminho_json, "w", encoding="utf-8") as f:
+            json.dump({"run_id": run_id, "entradas": inputs, "resultado": resultado},
+                      f, ensure_ascii=False, indent=2, default=_para_json)
+    except OSError as e:
+        return False, f"Erro ao gravar o ficheiro do alinhamento: {e}", None
+    link = os.path.relpath(caminho_json, get_project_root()).replace("\\", "/")
+
+    # 2) As linhas na BD
+    conn = get_connection()
+    if conn is None:
+        caminho_json.unlink(missing_ok=True)
+        return False, "Não foi possível ligar à base de dados.", None
+
+    cursor = conn.cursor()
+    try:
+        sucesso = resultado["status"] == "sucesso"
+
+        def pct(valor):
+            return None if valor is None else round(100 * valor, 2)
+
+        cursor.execute(
+            f"""
+                INSERT INTO `{REGISTRATION_TABLE}` (
+                    ct_id, scan_id, operator_id, date, link,
+                    run_id, recipe, pipeline_version, ct_series_id, status, transform_matrix,
+                    fitness_coarse_pct, fitness_final_pct, rmse_mm, overlap_xi_pct,
+                    interval_ct_scan_min, duration_s, warnings
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                inputs["ct_id"], inputs["scan_id"], operator_id, date.today(), link,
+                run_id, resultado["receita"], resultado["versao"], inputs["ct_series_id"],
+                resultado["status"],
+                json.dumps(resultado["matriz"]) if sucesso else None,
+                pct(resultado.get("fitness_grosseiro")),
+                pct(resultado.get("fitness_final")),
+                resultado.get("rmse_mm"),
+                pct(resultado.get("xi")),
+                inputs["interval_min"],
+                round(resultado["duracao_s"], 1),
+                "; ".join(resultado["avisos"]) or None,
+            ),
+        )
+        registration_id = cursor.lastrowid
+
+        # A avaliação no scan todo (a da zona entra quando os planos estiverem decididos)
+        if sucesso:
+            m = resultado["scan_todo"]
+            cursor.execute(
+                f"""
+                    INSERT INTO `{REGISTRATION_METRIC_TABLE}` (
+                        registration_id, zone, zone_version, points_pct,
+                        median_mm, rms_mm, p95_mm, max_mm, pct_le_2mm, pct_le_5mm
+                    ) VALUES (%s, 'scan_todo', NULL, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    registration_id, m["pontos_pct"], m["mediana_mm"], m["rms_mm"],
+                    m["p95_mm"], m["max_mm"], m["ate_2mm_pct"], m["ate_5mm_pct"],
+                ),
+            )
+
+        conn.commit()
+        log_audit_event(
+            get_current_user(), inputs["case_id"],
+            f"Alinhamento {resultado['receita']} ({resultado['status']}) — run {run_id[:8]}",
+            registration_id=registration_id,
+        )
+        return True, None, registration_id
+    except Exception as e:
+        conn.rollback()
+        caminho_json.unlink(missing_ok=True)  # a BD não gravou: o JSON também sai
+        print("Erro ao gravar o alinhamento:", e)
+        return False, "Erro ao gravar o alinhamento.", None
     finally:
         cursor.close()
         conn.close()
