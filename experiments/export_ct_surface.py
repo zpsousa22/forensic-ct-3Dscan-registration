@@ -27,8 +27,29 @@ def main():
     args = parser.parse_args()
 
     
-    sufixo = "_fantoma" if args.fantoma else ("_sem_mesa" if args.sem_mesa else "")
-    saida = Path(args.pasta_saida) / f"pele_tc_{args.limiar:.0f}HU_passo{args.passo}{sufixo}.stl"
+    # Nome do caso, tirado do caminho da TC: ...\assets\CASO1_9\CT\... -> "CASO1"
+    # (o "_9" do fim da pasta é o número interno do caso na BD)
+    partes = Path(args.ct).parts
+    caso = None
+    if "assets" in partes:
+        i = partes.index("assets")
+        if i + 1 < len(partes):
+            caso = partes[i + 1].rsplit("_", 1)[0]
+
+    # Nome simples no caso normal (cadáver: --sem_mesa, -500 HU, passo 1): pele_tc_CASO1.stl
+    # Só se acrescenta ao nome o que for diferente do normal, para se saber sempre como foi feito
+    extras = [caso] if caso else []
+    if args.fantoma:
+        extras.append("fantoma")
+    elif not args.sem_mesa:
+        extras.append("com_mesa")
+    if args.limiar != -500:
+        extras.append(f"{args.limiar:.0f}HU")
+    if args.passo != 1:
+        extras.append(f"passo{args.passo}")
+    nome = "pele_tc" + "".join(f"_{e}" for e in extras) + ".stl"
+    saida = Path(args.pasta_saida) / nome
+    
     if saida.exists():
         raise SystemExit(f"Já existe {saida} - não sobrescrevo. Apaga-o à mão se quiseres repetir.")
     # Regra da especificação: nunca sobrescrever resultados.
