@@ -374,12 +374,34 @@ def fill_ct_series(asset_id):
         cursor.close()
         conn.close()
 
+#Função que valida as horas e o n.º de passagens do scan (texto vindo do formulário).
+# Devolve (True, None, valores) ou (False, mensagem, None).
+# "valores" já vem pronto para a BD: {"scan_start_time", "scan_end_time", "n_passes"}.
+def validate_scan_times(start_text, end_text, passes_text):
+    try:
+        inicio = datetime.strptime((start_text or "").strip(), "%H:%M").time()
+        fim = datetime.strptime((end_text or "").strip(), "%H:%M").time()
+    except ValueError:
+        return False, "As horas do scan têm de estar no formato HH:MM (ex.: 11:05).", None
+
+    if fim < inicio:
+        return False, "A hora de fim do scan não pode ser antes da hora de início.", None
+
+    try:
+        passagens = int((passes_text or "").strip())
+    except ValueError:
+        return False, "O n.º de passagens tem de ser um número inteiro.", None
+    if passagens <= 0:
+        return False, "O n.º de passagens tem de ser maior do que zero.", None
+
+    return True, None, {"scan_start_time": inicio, "scan_end_time": fim, "n_passes": passagens}
+
 
 #Função que permite adicionar um asset ao sistema, com a respetiva linha de CT/Scan/Report
 # `answers` são as respostas ao protocolo: {codigo: {"resposta": "sim"/"nao"/"", "nota": texto}}.
 # Só se aplica a ct/scan. Fica opcional enquanto os pop-ups não estiverem todos
 # atualizados; quando estiverem, passa a obrigatória.
-def insert_asset_with_media(case_id, operator_id, date, link, media_type, answers=None):
+def insert_asset_with_media(case_id, operator_id, date, link, media_type, answers=None, scan_times=None):
     if not can(get_current_role(), "assets_editar"):
         return False, "Não tens permissão para adicionar exames/assets."
 
@@ -439,6 +461,10 @@ def insert_asset_with_media(case_id, operator_id, date, link, media_type, answer
             # por isso podem ir no texto da query; os valores continuam em parâmetros.
             colunas = ["asset_id", "link"] + list(obs_columns.keys())
             valores = [asset_id, link] + list(obs_columns.values())
+            # Scan: horas e n.º de passagens (já validados pelo validate_scan_times)
+            if media_type == "scan" and scan_times:
+                colunas += list(scan_times.keys())
+                valores += list(scan_times.values())
             nomes = ", ".join(f"`{c}`" for c in colunas)
             marcadores = ", ".join(["%s"] * len(colunas))
             cursor.execute(

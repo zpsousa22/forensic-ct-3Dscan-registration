@@ -9,7 +9,7 @@ from crc.protocol_checks import validate_answers, label_for, REJECTION_CHECKS
 from crc.registration import get_case_registrations_for_model, insert_model_3d, get_available_ct_for_registration, get_available_scan_for_registration, insert_registration
 from crc.users import change_own_password
 from crc.cases import get_all_cases
-from crc.case_detailed import insert_asset_with_media, get_exam_protocol
+from crc.case_detailed import insert_asset_with_media, get_exam_protocol, validate_scan_times
 from UI.UI_utils import DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS, is_valid_password
 from UI.UI_theme import FONT_BODY
 from UI.UI_protocol_checks import ProtocolChecksFrame
@@ -165,14 +165,53 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
         row=5, column=1, sticky="w", padx=8, pady=(0, 6)
     )
 
+    # Horas e n.º de passagens do scan — só aparecem quando o tipo é Scan.
+    # Escolhem-se de listas (como a data), por isso não há formato para errar.
+    HORAS = [f"{h:02d}" for h in range(24)]
+    MINUTOS = [f"{m:02d}" for m in range(60)]
+
+    scan_frame = ttk.LabelFrame(dialog, text="Scan 3D")
+    scan_frame.grid(row=6, column=0, columnspan=2, sticky="ew", padx=8, pady=(8, 0))
+
+    #Função que cria uma hora com duas listas, [HH] : [MM], e devolve as variáveis das duas
+    def time_picker(row, text):
+        ttk.Label(scan_frame, text=text).grid(row=row, column=0, sticky="w", padx=8, pady=4)
+        frame = ttk.Frame(scan_frame)
+        frame.grid(row=row, column=1, sticky="w", padx=8, pady=4)
+        hora = tk.StringVar(value="")
+        minuto = tk.StringVar(value="")
+        ttk.Combobox(frame, values=HORAS, textvariable=hora, width=4, state="readonly").pack(side="left")
+        ttk.Label(frame, text=":").pack(side="left", padx=3)
+        ttk.Combobox(frame, values=MINUTOS, textvariable=minuto, width=4, state="readonly").pack(side="left")
+        return hora, minuto
+
+    scan_start_h, scan_start_m = time_picker(0, "Hora de início:")
+    scan_end_h, scan_end_m = time_picker(1, "Hora de fim:")
+
+    ttk.Label(scan_frame, text="N.º de passagens:").grid(row=2, column=0, sticky="w", padx=8, pady=4)
+    scan_passes = tk.StringVar(value="")
+    ttk.Spinbox(
+        scan_frame, from_=1, to=50, textvariable=scan_passes, width=5
+    ).grid(row=2, column=1, sticky="w", padx=8, pady=4)
+
+    #Função que mostra o quadro do scan só quando o tipo escolhido é Scan
+    def update_scan_fields():
+        if type_options[type_var.get()] == "scan":
+            scan_frame.grid()
+        else:
+            scan_frame.grid_remove()
+
+    update_scan_fields()
+
     # Perguntas do protocolo — mudam consoante seja CT ou Scan
     checks_frame = ProtocolChecksFrame(dialog, type_options[type_var.get()])
-    checks_frame.grid(row=6, column=0, columnspan=2, sticky="ew", padx=8, pady=(8, 4))
+    checks_frame.grid(row=7, column=0, columnspan=2, sticky="ew", padx=8, pady=(8, 4))
 
     # Se o tipo não estiver fixo, trocar de CT para Scan troca também as perguntas
     if locked_type is None:
         def on_type_changed(_event=None):
             checks_frame.rebuild(type_options[type_var.get()])
+            update_scan_fields()
             # Trocar de tipo invalida o que estava escolhido (pasta da TC ≠ ficheiro do scan)
             selected_source["value"] = None
             link_var.set("Nenhum ficheiro selecionado")
@@ -199,6 +238,25 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
             messagebox.showerror("Adicionar Imagem/Exame", error_message)
             return
 
+        # Scan: as horas e as passagens também se validam antes de copiar
+        scan_times = None
+        if media_type == "scan":
+            escolhas = (scan_start_h, scan_start_m, scan_end_h, scan_end_m, scan_passes)
+            if not all(v.get() for v in escolhas):
+                messagebox.showerror(
+                    "Adicionar Imagem/Exame",
+                    "Escolhe as horas de início e de fim e o n.º de passagens do scan.",
+                )
+                return
+            ok, error_message, scan_times = validate_scan_times(
+                f"{scan_start_h.get()}:{scan_start_m.get()}",
+                f"{scan_end_h.get()}:{scan_end_m.get()}",
+                scan_passes.get(),
+            )
+            if not ok:
+                messagebox.showerror("Adicionar Imagem/Exame", error_message)
+                return
+
         exam_date = f"{year_var.get()}-{month_var.get()}-{day_var.get()}"
 
         # Cópia para assets/ — a TC pode demorar minutos e a janela fica parada até acabar
@@ -217,7 +275,7 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
             return
 
         ok, error_message = insert_asset_with_media(
-            case_id, operator_id, exam_date, link, media_type, answers
+            case_id, operator_id, exam_date, link, media_type, answers, scan_times=scan_times
         )
         if not ok:
             # A BD não gravou: apaga a cópia para não ficar lixo em assets/
@@ -230,7 +288,7 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
         dialog.destroy()
         on_saved()
 
-    ttk.Button(dialog, text="Guardar", command=save).grid(row=7, column=0, columnspan=2, pady=(10, 8))
+    ttk.Button(dialog, text="Guardar", command=save).grid(row=8, column=0, columnspan=2, pady=(10, 8))
 
 #Pop-up só de leitura com as respostas do protocolo de um exame (CT ou Scan)
 def open_protocol_view_popup(parent, asset_id, media_type):
