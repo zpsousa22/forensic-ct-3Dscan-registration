@@ -1,6 +1,6 @@
 import tkinter as tk
 from tkinter import messagebox, ttk
-from auth import auth
+from auth import auth, INACTIVE
 from UI.UI_theme import apply_theme
 
 def login():
@@ -11,6 +11,12 @@ def login():
 
         result = auth(user_id, password)
         print("RESULTADO LOGIN:", result)
+
+        # Password certa mas conta inativada pelo Admin: avisa e não entra.
+        # Tem de vir antes do "if result:", porque o texto "inativo" conta como verdadeiro.
+        if result == INACTIVE:
+            messagebox.showerror("Conta inativa", "Esta conta está inativa. Contacta o administrador.")
+            return
 
         if result:
             # login OK

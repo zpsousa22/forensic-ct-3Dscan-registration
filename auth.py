@@ -7,6 +7,8 @@ import bcrypt
 current_user_id = None
 current_user_role = None
 current_user_status = None
+# Resposta do auth() quando a password está certa mas a conta foi inativada pelo Admin
+INACTIVE = "inativo"
 
 # Função que define o utilizador atualmente autenticado
 def set_current_user(user_id, role=None, status=None):
@@ -48,6 +50,11 @@ def auth(user_id, password):
         stored_hash = result[3]
         if not bcrypt.checkpw(password.encode('utf-8'), stored_hash.encode('utf-8')):
             return False
+
+        # Password certa, mas conta inativada: não entra.
+        # Só se verifica DEPOIS da password, para não revelar a quem não a sabe que a conta existe.
+        if int(result[2]) != 1:
+            return INACTIVE
 
         user_data = result[:3]  # (user_id, role, status), sem a password
         set_current_user(*user_data)
