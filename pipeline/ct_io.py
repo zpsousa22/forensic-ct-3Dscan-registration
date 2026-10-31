@@ -12,7 +12,8 @@ nunca se copiam dados do doente (nome, id...) para lado nenhum
 
 from pathlib import Path
 import numpy as np
-from pipeline.errors import EspacamentoNaoUniforme, SerieInconsistente, GantryInclinada
+from datetime import datetime
+from pipeline.errors import EspacamentoNaoUniforme, SerieInconsistente, GantryInclinada, ErroAlinhamento
 import pydicom
 from pydicom.errors import InvalidDicomError
 # pydicom = a biblioteca que sabe ler ficheiros DICOM.
@@ -62,6 +63,7 @@ def listar_series(pasta):
                 "espessura": ds.get("SliceThickness"),
                 "tipo": list(ds.get("ImageType", [])),
                 "ficheiros": [],
+                "exposicoes": [],
             }
         # Primeira vez que vemos esta série: guarda a informação dela.
         # .get("Nome", "") = vai buscar esse campo ao cabeçalho; se não existir,
@@ -75,6 +77,9 @@ def listar_series(pasta):
 
         series[uid]["ficheiros"].append(caminho)
         # Junta este ficheiro à lista da sua série.
+
+        series[uid]["exposicoes"].append(ds.get("Exposure"))
+        # O mAs deste corte (com modulação automática da corrente, muda de corte para corte)
 
     return series   
 
@@ -223,3 +228,107 @@ def campo_de_visao(ficheiros):
     return {"centro_xy_mm": centro, "raio_mm": raio,
             "z_min_mm": min(z_primeiro, z_ultimo), "z_max_mm": max(z_primeiro, z_ultimo),
             "posicao_doente": str(primeiro.get("PatientPosition", ""))}
+
+
+def _numero(valor):
+    """Converte um valor do DICOM num número; devolve None se não existir ou não for número."""
+    try:
+        return float(valor)
+    except (TypeError, ValueError):
+        return None
+
+def _media(valores):
+    """Média dos valores que existem (ignora os vazios), com 2 casas; None se não houver nenhum."""
+    validos = [v for v in valores if v is not None]
+    return round(sum(validos) / len(validos), 2) if validos else None
+
+def _data_hora(ds):
+    """Junta a data e a hora da aquisição num datetime (ou None se faltar).
+    Usa AcquisitionDate/Time; se não houver, SeriesDate/Time; por fim StudyDate/Time."""
+    data = ds.get("AcquisitionDate") or ds.get("SeriesDate") or ds.get("StudyDate")
+    hora = ds.get("AcquisitionTime") or ds.get("SeriesTime") or ds.get("StudyTime")
+    if not data or not hora:
+        return None
+    hora = str(hora).split(".")[0].ljust(6, "0")[:6]
+    # A hora vem tipo "112355.123" ou "1123": fica só HHMMSS
+    try:
+        return datetime.strptime(f"{data}{hora}", "%Y%m%d%H%M%S")
+    except ValueError:
+        return None
+
+
+def resumo_series(pasta):
+    """Parâmetros técnicos de cada série da pasta, para guardar na BD (tabela ct_series).
+    Lê só cabeçalhos. Nunca devolve dados do doente (nome, n.º, data de nascimento)."""
+    resumo = []
+    for uid, s in listar_series(pasta).items():
+        ds = pydicom.dcmread(s["ficheiros"][0], stop_before_pixels=True)
+
+        espacamento = None
+        if "AXIAL" in s["tipo"] and len(s["ficheiros"]) > 1:
+            try:
+                espacamento = float(espacamento_entre_cortes(s["ficheiros"])["espacamento_mm"])
+            except (ErroAlinhamento, AttributeError, ValueError):
+                espacamento = None
+        # Espaçamento real só nas séries axiais. Se a série tiver um problema de geometria
+        # (corte em falta, gantry inclinada...), fica vazio e a série não pode ser escolhida.
+
+        pixel = ds.get("PixelSpacing")
+        modelo = " ".join(str(x) for x in (ds.get("Manufacturer", ""), ds.get("ManufacturerModelName", "")) if x)
+
+        resumo.append({
+            "series_uid": str(uid),
+            "description": s["descricao"],
+            "modality": s["modalidade"],
+            "image_type": "/".join(s["tipo"]),
+            "kernel": s["kernel"],
+            "n_slices": len(s["ficheiros"]),
+            "slice_thickness_mm": _numero(s["espessura"]),
+            "slice_spacing_mm": espacamento,
+            "pixel_spacing_mm": _numero(pixel[0]) if pixel else None,
+            "fov_mm": _numero(ds.get("ReconstructionDiameter")),
+            "kvp": _numero(ds.get("KVP")),
+            "exposure_mas": _media([_numero(x) for x in s["exposicoes"]]),
+            "acquisition_datetime": _data_hora(ds),
+            "scanner_model": modelo.strip() or None,
+        })
+    return resumo
+
+
+# Kernels de tecidos moles do tomógrafo do IML (GE). Lista branca: só estes são aceites.
+# Se o tomógrafo mudar, acrescentar aqui os nomes de tecidos moles do equipamento novo.
+KERNELS_TECIDOS_MOLES = ("STANDARD", "SOFT")
+# Limites do protocolo para a série de superfície
+ESPESSURA_MAX_MM = 1.25
+ESPACAMENTO_MAX_MM = 1.0
+
+
+def escolher_serie_superficie(resumo):
+    """Escolhe a série para extrair a pele. Devolve (series_uid, aviso).
+    Obrigatório: TC, original e axial, kernel de tecidos moles, espaçamento constante.
+    Preferência: cumprir o protocolo, depois cortes mais finos, depois mais cortes.
+    series_uid é None se nenhuma servir; aviso é None se estiver tudo conforme."""
+    candidatas = [
+        s for s in resumo
+        if s["modality"] == "CT"
+        and "ORIGINAL" in s["image_type"] and "AXIAL" in s["image_type"]
+        and (s["kernel"] or "").strip().upper() in KERNELS_TECIDOS_MOLES
+        and s["slice_thickness_mm"] is not None
+        and s["slice_spacing_mm"] is not None
+    ]
+    if not candidatas:
+        return None, "Não há nenhuma série de tecidos moles válida para extrair a superfície."
+
+    def cumpre_protocolo(s):
+        # A pequena folga (0,001 mm) evita falhar por arredondamentos tipo 1.0000001
+        return (s["slice_thickness_mm"] <= ESPESSURA_MAX_MM + 0.001
+                and s["slice_spacing_mm"] <= ESPACAMENTO_MAX_MM + 0.001)
+
+    melhor = min(candidatas, key=lambda s: (not cumpre_protocolo(s), s["slice_thickness_mm"], -s["n_slices"]))
+
+    aviso = None
+    if not cumpre_protocolo(melhor):
+        aviso = (f"A série escolhida ({melhor['description']}) não cumpre o protocolo: "
+                 f"espessura {melhor['slice_thickness_mm']:.2f} mm, "
+                 f"espaçamento {melhor['slice_spacing_mm']:.2f} mm.")
+    return melhor["series_uid"], aviso
