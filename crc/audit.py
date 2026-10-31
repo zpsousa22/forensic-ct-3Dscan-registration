@@ -6,6 +6,10 @@ from crc.utils import AUDIT_TABLE
 # Função central que regista um evento de auditoria
 # asset_id, registration_id e model_3d_id são opcionais — só um deles é preenchido consoante o tipo de evento
 def log_audit_event(user_id, case_id, action, asset_id=None, registration_id=None, model_3d_id=None):
+    # A coluna "action" só aceita 255 caracteres: se o texto for maior, corta-se (com "…")
+    # em vez de o evento falhar e se perder
+    if action and len(action) > 255:
+        action = action[:254] + "…"
     conn = get_connection()
     if conn is None:
         return False
