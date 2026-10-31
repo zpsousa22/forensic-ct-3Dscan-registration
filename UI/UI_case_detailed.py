@@ -355,6 +355,10 @@ class CaseDetailedView:
 
         values = table.item(selected[0], "values")
         relative_path = values[2] if len(values) >= 3 else None
+        # A linha "Sem registos nesta fase" tem "-" na data: não há ficheiro para abrir
+        if not relative_path or values[0] == "-":
+            messagebox.showwarning("Visualizar", "Esta linha não tem nenhum ficheiro associado.")
+            return
         open_file_external(relative_path)
 
     #Funções para utilziador clicar no botão "Visualizar" de cada tabela, que chamam a função genérica _view_selected_row
