@@ -49,6 +49,13 @@ def main():
       print(f"Mesa (presença) removida e interior cheio em {time.time() - inicio:.0f} s: "
             f"{info['pixeis_mesa']:,} píxeis de mesa por corte")
 
+    if args.sem_mesa:
+        inicio = time.time()
+        volume, info_borracha = isolar_corpo(volume, limiar_hu=args.limiar)
+        print(f"Borracha (cadáver): {info_borracha['cubinhos_removidos']:,} cubinhos removidos "
+              f"em {time.time() - inicio:.0f} s")
+    # Corpo real é cheio: a borracha sozinha tira mesa, saco e fitas, sem encher nada.
+   
     trunc = detetar_truncatura(volume, limiar_hu=args.limiar)
     if trunc["cortes_cortados_lado"] or trunc["cortado_no_inicio"] or trunc["cortado_no_fim"]:
         print("AVISO: a TC corta o corpo - não cumpre o protocolo.")

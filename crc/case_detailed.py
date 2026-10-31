@@ -229,6 +229,9 @@ def get_exam_protocol(asset_id, media_type):
     codigos = [codigo for codigo, _texto in get_checks(media_type)]
     # As colunas obs_* vêm do catálogo em protocol_checks.py, não do utilizador
     obs_sql = ", ".join(f"c.`{column_for(codigo)}`" for codigo in codigos)
+    # No scan vêm também as horas e as passagens (3 colunas a mais, logo a seguir à hora de preenchimento)
+    extra_cols = ["c.scan_start_time", "c.scan_end_time", "c.n_passes"] if media_type == "scan" else []
+    extra_sql = "".join(f", {col}" for col in extra_cols)
 
     conn = get_connection()
     if conn is None:
@@ -238,7 +241,7 @@ def get_exam_protocol(asset_id, media_type):
     try:
         cursor.execute(
             f"""
-                SELECT a.protocol_version, a.checks_filled_at, {obs_sql}
+                SELECT a.protocol_version, a.checks_filled_at{extra_sql}, {obs_sql}
                 FROM `{ASSET_TABLE}` a
                 INNER JOIN `{child_table}` c ON c.asset_id = a.asset_id
                 WHERE a.asset_id = %s
@@ -248,11 +251,18 @@ def get_exam_protocol(asset_id, media_type):
         row = cursor.fetchone()
         if row is None:
             return None
-        return {
+        
+        n_extra = len(extra_cols)
+        dados = {
             "versao": row[0],
             "preenchido_em": row[1],
-            "notas": dict(zip(codigos, row[2:])),
+            "notas": dict(zip(codigos, row[2 + n_extra:])),
         }
+        if media_type == "scan":
+            # Horas como timedelta (tempo desde a meia-noite), como o MySQL as devolve
+            dados["scan"] = {"inicio": row[2], "fim": row[3], "passagens": row[4]}
+        return dados
+    
     except Exception as e:
         print("Erro ao obter o protocolo do exame:", e)
         return None

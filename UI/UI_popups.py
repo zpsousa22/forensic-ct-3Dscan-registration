@@ -307,10 +307,24 @@ def open_protocol_view_popup(parent, asset_id, media_type):
     dialog.transient(parent)
     dialog.grab_set()
 
-    # Cabeçalho: versão e quando foi preenchido
+    # Cabeçalho: versão e quando foi preenchido; no scan, também as horas e as passagens
     preenchido = dados["preenchido_em"]
     texto_data = preenchido.strftime("%d/%m/%Y %H:%M") if preenchido else "—"
-    ttk.Label(dialog, text=f"Protocolo v{dados['versao']} · preenchido a {texto_data}").grid(
+    cabecalho = f"Protocolo v{dados['versao']} · preenchido a {texto_data}"
+
+    scan = dados.get("scan")
+    if scan and scan["inicio"] is not None and scan["fim"] is not None:
+        # O MySQL devolve as horas como "tempo desde a meia-noite": converte-se para minutos
+        inicio_min = int(scan["inicio"].total_seconds() // 60)
+        fim_min = int(scan["fim"].total_seconds() // 60)
+        cabecalho += (
+            f"\nScan das {inicio_min // 60:02d}:{inicio_min % 60:02d}"
+            f" às {fim_min // 60:02d}:{fim_min % 60:02d} ({fim_min - inicio_min} min)"
+        )
+        if scan["passagens"]:
+            cabecalho += f" · {scan['passagens']} passagens"
+
+    ttk.Label(dialog, text=cabecalho, justify="left").grid(
         row=0, column=0, sticky="w", padx=10, pady=(10, 4)
     )
 
