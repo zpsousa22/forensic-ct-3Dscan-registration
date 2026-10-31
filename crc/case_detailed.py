@@ -1,12 +1,14 @@
 import mysql.connector
-import re
+import re, os
 from auth import get_current_user, get_current_role
 from crc.audit import log_audit_event
 from crc.permissions import can
 from datetime import datetime
 from crc.protocol_checks import validate_answers, to_columns, label_for, OBS_PREFIX, PROTOCOL_VERSION, get_checks, column_for, protocol_summary
 from config import get_connection
-from crc.utils import to_db_status, CASE_TABLE, ASSET_TABLE, CT_TABLE, SCAN_TABLE, REGISTRATION_TABLE, MODEL_3D_TABLE, OPERATOR_TABLE
+from crc.utils import to_db_status, CASE_TABLE, ASSET_TABLE, CT_TABLE, SCAN_TABLE, REGISTRATION_TABLE, MODEL_3D_TABLE, OPERATOR_TABLE, CT_SERIES_TABLE 
+from crc.add_asset import get_project_root
+from pipeline.ct_io import resumo_series, escolher_serie_superficie
 
 def get_case_by_id(case_id):
     conn = get_connection()
@@ -285,6 +287,94 @@ def get_case_model_rows(case_id):
         cursor.close()
         conn.close()
 
+
+# Colunas da tabela ct_series que vêm do resumo_series (pela mesma ordem)
+_SERIES_COLUMNS = (
+    "series_uid", "description", "modality", "image_type", "kernel", "n_slices",
+    "slice_thickness_mm", "slice_spacing_mm", "pixel_spacing_mm", "fov_mm",
+    "kvp", "exposure_mas", "acquisition_datetime", "scanner_model",
+)
+
+
+#Função que lê as séries de uma pasta de TC (caminho relativo, como fica na BD) e escolhe a da superfície.
+# Devolve (resumo, uid_superficie, aviso). Se a leitura falhar, devolve ([], None, mensagem):
+# o exame grava-se na mesma, só sem as séries.
+def _read_ct_series(relative_folder):
+    pasta = os.path.join(get_project_root(), relative_folder)
+    try:
+        resumo = resumo_series(pasta)
+    except Exception as e:
+        print("Erro ao ler as séries da TC:", e)
+        return [], None, "Não foi possível ler as séries da TC."
+    uid, aviso = escolher_serie_superficie(resumo)
+    return resumo, uid, aviso
+
+
+#Função que grava as séries na tabela ct_series. Usa o cursor de quem a chama e NÃO faz commit:
+# fica dentro da mesma transação que grava o exame.
+def _insert_ct_series(cursor, ct_id, resumo, surface_uid):
+    colunas = ("ct_id",) + _SERIES_COLUMNS + ("is_surface_series",)
+    nomes = ", ".join(f"`{c}`" for c in colunas)
+    marcadores = ", ".join(["%s"] * len(colunas))
+    for s in resumo:
+        valores = (ct_id,) + tuple(s[c] for c in _SERIES_COLUMNS) + (1 if s["series_uid"] == surface_uid else 0,)
+        cursor.execute(f"INSERT INTO `{CT_SERIES_TABLE}` ({nomes}) VALUES ({marcadores})", valores)
+
+#Função que lê e grava as séries de uma TC que já estava registada (ex.: as que entraram antes
+# da migração 003). Recebe o asset_id da TC. Não faz nada se essa TC já tiver séries gravadas.
+def fill_ct_series(asset_id):
+    if not can(get_current_role(), "assets_editar"):
+        return False, "Não tens permissão para alterar exames."
+
+    conn = get_connection()
+    if conn is None:
+        return False, "Não foi possível ligar à base de dados."
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            f"""
+                SELECT c.ct_id, c.link, a.case_id
+                FROM `{CT_TABLE}` c
+                INNER JOIN `{ASSET_TABLE}` a ON a.asset_id = c.asset_id
+                WHERE c.asset_id = %s
+            """,
+            (asset_id,),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            return False, "Não existe nenhuma TC com esse asset_id."
+        ct_id, link, case_id = row
+
+        cursor.execute(f"SELECT COUNT(*) FROM `{CT_SERIES_TABLE}` WHERE ct_id = %s", (ct_id,))
+        if cursor.fetchone()[0] > 0:
+            return False, "Esta TC já tem séries gravadas."
+
+        series, surface_uid, aviso = _read_ct_series(link)
+        if not series:
+            return False, aviso or "Não foram encontradas séries na pasta."
+
+        _insert_ct_series(cursor, ct_id, series, surface_uid)
+        conn.commit()
+
+        superficie = next((s["description"] for s in series if s["series_uid"] == surface_uid), None)
+        log_audit_event(
+            get_current_user(), case_id,
+            f"Séries da TC lidas ({len(series)}) — série de superfície: {superficie or 'nenhuma'}",
+            asset_id=asset_id,
+        )
+        if aviso:
+            log_audit_event(get_current_user(), case_id, f"Aviso nas séries da TC: {aviso}", asset_id=asset_id)
+        return True, f"{len(series)} séries gravadas; superfície: {superficie or 'nenhuma'}"
+    except Exception as e:
+        conn.rollback()
+        print("Erro ao gravar as séries da TC:", e)
+        return False, "Erro ao gravar as séries da TC."
+    finally:
+        cursor.close()
+        conn.close()
+
+
 #Função que permite adicionar um asset ao sistema, com a respetiva linha de CT/Scan/Report
 # `answers` são as respostas ao protocolo: {codigo: {"resposta": "sim"/"nao"/"", "nota": texto}}.
 # Só se aplica a ct/scan. Fica opcional enquanto os pop-ups não estiverem todos
@@ -310,6 +400,11 @@ def insert_asset_with_media(case_id, operator_id, date, link, media_type, answer
         if not ok:
             return False, erro
         obs_columns = to_columns(media_type, answers)
+
+    # TC: lê as séries da pasta antes de abrir a ligação à BD (pode demorar alguns segundos)
+    series, surface_uid, series_aviso = [], None, None
+    if media_type == "ct":
+        series, surface_uid, series_aviso = _read_ct_series(link)
 
     conn = get_connection()
     if conn is None:
@@ -350,6 +445,10 @@ def insert_asset_with_media(case_id, operator_id, date, link, media_type, answer
                 f"INSERT INTO `{child_table}` ({nomes}) VALUES ({marcadores})",
                 tuple(valores),
             )
+            # As séries ficam ligadas a esta TC; o lastrowid aqui é o ct_id acabado de criar
+            if media_type == "ct" and series:
+                _insert_ct_series(cursor, cursor.lastrowid, series, surface_uid)
+            
 
         conn.commit()
 
@@ -363,7 +462,12 @@ def insert_asset_with_media(case_id, operator_id, date, link, media_type, answer
         descricao = f"{media_type.upper()} adicionado"
         if desvios:
             descricao += f" — desvios ao protocolo: {'; '.join(desvios)}"
+        if media_type == "ct":
+            superficie = next((s["description"] for s in series if s["series_uid"] == surface_uid), None)
+            descricao += f" — série de superfície: {superficie or 'nenhuma'}"
         log_audit_event(get_current_user(), case_id, descricao, asset_id=asset_id)
+        if series_aviso:
+            log_audit_event(get_current_user(), case_id, f"Aviso nas séries da TC: {series_aviso}", asset_id=asset_id)
 
         return True, None
     except mysql.connector.errors.IntegrityError as e:
