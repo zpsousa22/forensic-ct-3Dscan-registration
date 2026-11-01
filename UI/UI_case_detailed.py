@@ -107,7 +107,7 @@ class CaseDetailedView:
         registration_buttons_row = ttk.Frame(self.registration_frame)
         registration_buttons_row.pack(side="top", fill="x", pady=(0, 6))
         self.registration_add_button = ttk.Button(
-            registration_buttons_row, text="+ Adicionar Alinhamento", command=self._open_add_registration_dialog
+            registration_buttons_row, text="Alinhar", command=self._open_add_registration_dialog
         )
         self.registration_add_button.pack(side="right")
         self.registration_view_button = ttk.Button(
@@ -388,10 +388,13 @@ class CaseDetailedView:
         if self.case_id is None:
             return
         process_number = self.fields["process_number"].get().strip()
-        def on_saved():
-            self._load_registration_rows()
-            show_success(self.frame, "O alinhamento foi guardado com sucesso.")
-        open_registration_popup(self.frame, self.case_id, process_number, self.session_user_id, on_saved)
+        def on_finished(ok, mensagem):
+            self._load_registration_rows()  # sempre: mesmo a meio, as receitas já gravadas aparecem
+            if ok:
+                show_success(self.frame, mensagem)
+            else:
+                messagebox.showerror("Alinhar", mensagem)
+        open_registration_popup(self.frame, self.case_id, process_number, self.session_user_id, on_finished)
 
     def _open_add_ct_dialog(self):
         if self.case_id is None:

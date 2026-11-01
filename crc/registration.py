@@ -5,7 +5,11 @@ from auth import get_current_user, get_current_role
 from crc.audit import log_audit_event
 from crc.permissions import can
 from crc.add_asset import get_assets_dir, get_project_root
-from pipeline.align import run_alignment
+from pipeline.align import run_alignment, pele_da_tc, alinhar
+from pipeline.pipelines import RECEITAS
+from pipeline.ct_io import listar_series
+from pipeline.scan_io import ler_scan
+from uuid import uuid4
 from config import get_connection
 from crc.utils import ASSET_TABLE, CT_TABLE, SCAN_TABLE, REGISTRATION_TABLE, MODEL_3D_TABLE, OPERATOR_TABLE, CASE_TABLE, CT_SERIES_TABLE, REGISTRATION_METRIC_TABLE
 import json
@@ -290,20 +294,9 @@ def get_alignment_inputs(ct_id, scan_id):
             scan_datetime = datetime.combine(scan_date, datetime.min.time()) + scan_start
             interval_min = round((scan_datetime - ct_datetime).total_seconds() / 60)
 
-        # Quantas TCs tem o caso: se houver mais do que uma, o nome da pele leva o n.º da TC
-        cursor.execute(
-            f"""
-                SELECT COUNT(*) FROM `{CT_TABLE}` c
-                INNER JOIN `{ASSET_TABLE}` a ON a.asset_id = c.asset_id
-                WHERE a.case_id = %s
-            """,
-            (case_id,),
-        )
-        n_cts = cursor.fetchone()[0]
-
         root = Path(get_project_root())
         registration_dir = Path(get_assets_dir()) / f"{process_number}_{case_id}" / "Registration"
-        nome_pele = f"pele_tc_{process_number}" + (f"_tc{ct_id}" if n_cts > 1 else "") + ".stl"
+        nome_pele = f"pele_tc_{process_number}_tc{ct_id}.stl"  # sempre com o n.º da TC: um caso pode vir a ter várias
 
         return {
             "ct_id": ct_id,
@@ -342,7 +335,9 @@ def save_alignment_result(run_id, inputs, resultado, operator_id):
 
     # 1) O ficheiro JSON com tudo, na pasta Registration do caso
     receita = resultado["receita"].replace("+", "_")
-    caminho_json = Path(inputs["registration_dir"]) / f"alinhamento_{inputs['process_number']}_{receita}_{run_id[:8]}.json"
+    # O JSON vai para a pasta do clique; se não vier nenhuma (ex.: script de teste), cria-se uma com a data de hoje
+    run_dir = Path(inputs.get("run_dir") or Path(inputs["registration_dir"]) / f"{date.today()}_{run_id[:8]}")
+    caminho_json = run_dir / f"alinhamento_{receita}.json"
     try:
         caminho_json.parent.mkdir(parents=True, exist_ok=True)
         with open(caminho_json, "w", encoding="utf-8") as f:
@@ -421,3 +416,69 @@ def save_alignment_result(run_id, inputs, resultado, operator_id):
     finally:
         cursor.close()
         conn.close()
+
+#Função que corre TODAS as receitas para um par TC + scan (o que o botão "Alinhar" faz).
+# A pele e o scan carregam-se uma vez; cada receita grava-se logo que acaba, com o mesmo run_id.
+# report(passo, total, texto) dá notícias a quem chamou (a barra de progresso, ou um print no teste).
+# Devolve (True, resumo, None) ou (False, resumo_ate_ali, mensagem).
+def run_alignment_batch(ct_id, scan_id, operator_id, report):
+    if not can(get_current_role(), "assets_editar"):
+        return False, None, "Não tens permissão para adicionar alinhamentos."
+
+    receitas = list(RECEITAS)
+    total = len(receitas) + 2  # pele + scan + uma por receita
+    run_id = str(uuid4())
+    resumo = {"run_id": run_id, "receitas": []}
+
+    # 1) As entradas (caminhos, série de superfície, onde fica a pele)
+    inputs, erro = get_alignment_inputs(ct_id, scan_id)
+    if erro:
+        return False, resumo, erro
+
+    # Uma pasta por clique dentro de Registration: data e hora + início do run_id (liga à BD)
+    inputs["run_dir"] = str(Path(inputs["registration_dir"]) / f"{datetime.now():%Y-%m-%d_%Hh%M}_{run_id[:8]}")
+
+    # 2) A pele da TC. As séries só se leem se o STL ainda não existir (é a parte lenta)
+    report(1, total, "A preparar a pele da TC…")
+    try:
+        ficheiros = None
+        if not Path(inputs["skin_stl"]).exists():
+            series = listar_series(inputs["ct_folder"])
+            if inputs["series_uid"] not in series:
+                return False, resumo, "A série de superfície não está na pasta da TC."
+            ficheiros = series[inputs["series_uid"]]["ficheiros"]
+        malha_tc = pele_da_tc(ficheiros, inputs["skin_stl"])
+    except Exception as e:
+        print("Erro ao preparar a pele da TC:", e)
+        return False, resumo, f"Erro ao preparar a pele da TC: {e}"
+
+    # 3) O scan (OBJ + MTL + PNG verificados)
+    report(2, total, "A ler o scan…")
+    try:
+        scan = ler_scan(inputs["scan_obj"])
+    except Exception as e:
+        print("Erro ao ler o scan:", e)
+        return False, resumo, f"Erro ao ler o scan: {e}"
+
+    # 4) As receitas, uma a seguir à outra. Uma "falha" conhecida (ex.: o grosseiro não encaixou)
+    # grava-se como falha e segue; só um erro inesperado ou a BD a falhar param tudo
+    for i, receita in enumerate(receitas, start=1):
+        report(2 + i, total, f"Receita {i} de {len(receitas)} · {receita}")
+        try:
+            resultado = alinhar(receita, malha_tc, scan)
+        except Exception as e:
+            print(f"Erro inesperado na receita {receita}:", e)
+            return False, resumo, f"Erro inesperado na receita {receita}: {e}"
+
+        ok, erro, registration_id = save_alignment_result(run_id, inputs, resultado, operator_id)
+        if not ok:
+            return False, resumo, f"Receita {receita}: {erro}"
+
+        resumo["receitas"].append({
+            "receita": receita,
+            "status": resultado["status"],
+            "registration_id": registration_id,
+            "mediana_mm": resultado.get("scan_todo", {}).get("mediana_mm"),
+        })
+
+    return True, resumo, None

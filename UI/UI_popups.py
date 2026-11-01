@@ -2,11 +2,13 @@ import os
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from datetime import date
+import queue
+import threading
 
 from crc.operator import insert_operator, get_all_users_basic, get_all_operators, get_or_create_operator_for_user
 from crc.add_asset import copy_image_to_assets, copy_folder_to_assets,copy_scan_to_assets, remove_copied_asset
 from crc.protocol_checks import validate_answers, label_for, REJECTION_CHECKS
-from crc.registration import get_case_registrations_for_model, insert_model_3d, get_available_ct_for_registration, get_available_scan_for_registration, insert_registration
+from crc.registration import get_case_registrations_for_model, insert_model_3d, get_available_ct_for_registration, get_available_scan_for_registration, run_alignment_batch
 from crc.users import change_own_password
 from crc.cases import get_all_cases
 from crc.case_detailed import insert_asset_with_media, get_exam_protocol, validate_scan_times
@@ -442,24 +444,28 @@ def open_model3d_popup(parent, case_id, process_number, on_saved):
 
     ttk.Button(dialog, text="Guardar", command=save).grid(row=5, column=0, columnspan=2, pady=(10, 8))
 
-def open_registration_popup(parent, case_id, process_number, session_user_id, on_saved):
+#Pop-up do alinhamento: escolhe-se a TC e o scan e corre-se as receitas todas numa thread,
+# com barra de progresso. A thread nunca mexe na janela: deixa recados numa caixa (queue)
+# e a janela vai lá buscá-los de 0,2 em 0,2 s.
+def open_registration_popup(parent, case_id, process_number, session_user_id, on_finished):
     ct_rows = get_available_ct_for_registration(case_id)
     if not ct_rows:
-        messagebox.showwarning("Adicionar Alinhamento", "Este caso ainda não tem nenhum CT.")
+        messagebox.showwarning("Alinhar", "Este caso ainda não tem nenhum CT.")
         return
 
     scan_rows = get_available_scan_for_registration(case_id)
     if not scan_rows:
-        messagebox.showwarning("Adicionar Alinhamento", "Este caso ainda não tem nenhum Scan.")
+        messagebox.showwarning("Alinhar", "Este caso ainda não tem nenhum Scan.")
         return
 
     operator_id = get_or_create_operator_for_user(session_user_id)
     if operator_id is None:
-        messagebox.showerror("Adicionar Alinhamento", "Não foi possível identificar o operador da sessão.")
+        messagebox.showerror("Alinhar", "Não foi possível identificar o operador da sessão.")
         return
 
     dialog = tk.Toplevel(parent)
-    dialog.title("Adicionar Alinhamento")
+    dialog.title("Alinhar")
+    dialog.resizable(False, False)
     dialog.transient(parent)
     dialog.grab_set()
 
@@ -474,35 +480,94 @@ def open_registration_popup(parent, case_id, process_number, session_user_id, on
 
     ttk.Label(dialog, text="CT:").grid(row=0, column=0, sticky="w", padx=8, pady=6)
     ct_var = tk.StringVar(value=list(ct_options.keys())[0])
-    ttk.Combobox(
+    ct_combo = ttk.Combobox(
         dialog, textvariable=ct_var, values=list(ct_options.keys()), state="readonly", width=35
-    ).grid(row=0, column=1, padx=8, pady=6)
+    )
+    ct_combo.grid(row=0, column=1, padx=8, pady=6)
 
     ttk.Label(dialog, text="Scan:").grid(row=1, column=0, sticky="w", padx=8, pady=6)
     scan_var = tk.StringVar(value=list(scan_options.keys())[0])
-    ttk.Combobox(
+    scan_combo = ttk.Combobox(
         dialog, textvariable=scan_var, values=list(scan_options.keys()), state="readonly", width=35
-    ).grid(row=1, column=1, padx=8, pady=6)
+    )
+    scan_combo.grid(row=1, column=1, padx=8, pady=6)
 
-    def save():
+    # A barra e a frase do que está a fazer (vazias até se carregar em Alinhar)
+    progress = ttk.Progressbar(dialog, mode="determinate", length=320)
+    progress.grid(row=2, column=0, columnspan=2, padx=8, pady=(10, 2))
+    status_var = tk.StringVar(value="")
+    ttk.Label(dialog, textvariable=status_var).grid(row=3, column=0, columnspan=2, padx=8, pady=(0, 6))
+
+    caixa = queue.Queue()
+    a_correr = {"valor": False}  # dicionário para as funções de dentro poderem mudar o valor
+
+    # O X não fecha enquanto as receitas correm
+    def ao_fechar():
+        if a_correr["valor"]:
+            messagebox.showwarning("Alinhar", "O alinhamento ainda está a correr. Espera que acabe.", parent=dialog)
+            return
+        dialog.destroy()
+    dialog.protocol("WM_DELETE_WINDOW", ao_fechar)
+
+    # Corre na thread: faz o trabalho pesado e só deixa recados na caixa
+    def trabalhador(ct_id, scan_id):
+        try:
+            ok, resumo, erro = run_alignment_batch(
+                ct_id, scan_id, operator_id,
+                report=lambda passo, total, texto: caixa.put(("progresso", passo, total, texto)),
+            )
+        except Exception as e:
+            print("Erro inesperado no alinhamento:", e)
+            ok, resumo, erro = False, None, f"Erro inesperado: {e}"
+        caixa.put(("fim", ok, resumo, erro))
+
+    # Corre na janela: vai buscar os recados e atualiza a barra
+    def ver_caixa():
+        try:
+            while True:
+                recado = caixa.get_nowait()
+                if recado[0] == "progresso":
+                    _, passo, total, texto = recado
+                    progress.configure(maximum=total, value=passo - 1)
+                    status_var.set(texto)
+                else:
+                    _, ok, resumo, erro = recado
+                    terminar(ok, resumo, erro)
+                    return  # acabou: não volta a ver a caixa
+        except queue.Empty:
+            pass
+        dialog.after(200, ver_caixa)
+
+    def terminar(ok, resumo, erro):
+        a_correr["valor"] = False
+        receitas = (resumo or {}).get("receitas", [])
+        n_ok = sum(1 for r in receitas if r["status"] == "sucesso")
+        n_falha = len(receitas) - n_ok
+        falhas = "1 falhou" if n_falha == 1 else f"{n_falha} falharam"  # singular quando é só uma
+        mensagem = f"{len(receitas)} receitas gravadas: {n_ok} com sucesso, {falhas}."
+        if not ok:
+            mensagem = f"{erro}\n\nAntes de parar: {mensagem}"
+        dialog.destroy()
+        on_finished(ok, mensagem)
+
+    def alinhar_click():
         ct_id = ct_options.get(ct_var.get())
         scan_id = scan_options.get(scan_var.get())
-
         if ct_id is None or scan_id is None:
-            messagebox.showwarning("Adicionar Alinhamento", "Escolhe um CT e um Scan.")
+            messagebox.showwarning("Alinhar", "Escolhe um CT e um Scan.", parent=dialog)
             return
 
-        registration_date = date.today().strftime("%Y-%m-%d")
+        # Bloqueia tudo e arranca o trabalhador
+        a_correr["valor"] = True
+        ct_combo.configure(state="disabled")
+        scan_combo.configure(state="disabled")
+        alinhar_button.configure(state="disabled")
+        status_var.set("A começar…")
+        threading.Thread(target=trabalhador, args=(ct_id, scan_id), daemon=True).start()
+        ver_caixa()
 
-        ok, error_message = insert_registration(ct_id, scan_id, operator_id, registration_date, case_id, process_number)
-        if not ok:
-            messagebox.showerror("Adicionar Alinhamento", error_message)
-            return
-        
-        dialog.destroy()
-        on_saved()
-
-    ttk.Button(dialog, text="Guardar", command=save).grid(row=2, column=0, columnspan=2, pady=(10, 8))
+    alinhar_button = ttk.Button(dialog, text="Alinhar", command=alinhar_click)
+    alinhar_button.grid(row=4, column=0, columnspan=2, pady=(6, 8))
 
 def show_success(parent, message, title="Ação concluída com sucesso"):
     dialog = tk.Toplevel(parent)

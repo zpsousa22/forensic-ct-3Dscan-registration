@@ -82,14 +82,3 @@ def alinhar(receita, malha_tc, scan):
         "duracao_s": time.time() - inicio,
     })
     return resultado
-
-
-# --- Stub antigo: a app ainda o usa. Sai quando a app passar a chamar o alinhar. ---
-def run_alignment(ct_path, scan_path, destination_path):
-    try:
-        with open(destination_path, "w") as output_file:
-            output_file.write(f"CT: {ct_path}\n")
-            output_file.write(f"Scan: {scan_path}\n")
-        return True, None
-    except OSError as exc:
-        return False, f"Erro ao gerar o ficheiro de registration: {exc}"
