@@ -10,6 +10,7 @@ OPERATOR_TABLE = "operator"
 AUDIT_TABLE = "auditevent"
 CT_SERIES_TABLE = "ct_series"
 REGISTRATION_METRIC_TABLE = "registration_metric"
+REGISTRATION_RUN_TABLE = "registration_run"
 
 # Converte 'Ativo'/'Inativo' (ou qualquer valor "verdadeiro"/"falso") para o formato 1/0 usado na BD
 def to_db_status(status_text):

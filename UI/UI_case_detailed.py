@@ -4,9 +4,9 @@ from datetime import date
 from auth import get_current_role
 from crc.case_detailed import get_case_by_id, get_case_ct_rows, get_case_model_rows, get_case_scan_rows, toggle_case_status, update_case_details
 from crc.permissions import can
-from crc.registration import get_case_registration_rows
-from UI.UI_popups import open_model3d_popup, open_registration_popup, open_exam_popup, show_success, open_protocol_view_popup
-from UI.UI_utils import open_file_external, is_valid_age, DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS
+from crc.registration import get_case_registration_runs
+from UI.UI_popups import open_model3d_popup, open_registration_popup, open_exam_popup, show_success, open_protocol_view_popup, open_registration_attempts_popup
+from UI.UI_utils import open_file_external, open_folder_external, is_valid_age, DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS
 from UI.UI_theme import FONT_SUBTITLE
 
 SEX_OPTIONS = ["Masculino", "Feminino"]
@@ -111,7 +111,7 @@ class CaseDetailedView:
         )
         self.registration_add_button.pack(side="right")
         self.registration_view_button = ttk.Button(
-            registration_buttons_row, text="Visualizar", command=self._view_selected_registration
+            registration_buttons_row, text="Abrir pasta", command=self._open_selected_registration_folder
         )
         self.registration_view_button.pack(side="right", padx=(0, 6))
 
@@ -142,7 +142,7 @@ class CaseDetailedView:
 
         self.scanner_table = self._create_media_table(self.scanner_frame, with_protocol=True)
         self.ct_table = self._create_media_table(self.ct_frame, with_protocol=True)
-        self.registration_table = self._create_media_table(self.registration_frame)
+        self.registration_table = self._create_registration_table(self.registration_frame)
         self.model_table = self._create_media_table(self.model_frame)
 
         # Coluna Protocolo: mãozinha ao passar o rato, clique abre o pop-up com as respostas,
@@ -297,6 +297,37 @@ class CaseDetailedView:
                 tags=tags,
             )
 
+    #Tabela do separador Alinhamentos: uma linha por alinhamento (um clique em "Alinhar").
+    # A identificação escondida de cada linha é o registration_run_id; duplo clique abre as tentativas
+    def _create_registration_table(self, parent):
+        columns = ("started", "operator", "attempts", "selected", "folder")
+
+        xscroll = ttk.Scrollbar(parent, orient="horizontal")
+        xscroll.pack(side="bottom", fill="x")
+
+        table = ttk.Treeview(
+            parent, columns=columns, show="headings", height=6,
+            selectmode="browse", xscrollcommand=xscroll.set,
+        )
+        xscroll.configure(command=table.xview)
+
+        # (coluna, título, largura, alinhamento, estica)
+        for key, text, width, anchor, stretch in (
+            ("started", "Data", 120, "center", False),
+            ("operator", "Operador", 110, "w", False),
+            ("attempts", "Tentativas", 170, "w", False),
+            ("selected", "Escolhida", 100, "center", False),
+            ("folder", "Pasta", 380, "w", True),
+        ):
+            table.heading(key, text=text)
+            table.column(key, width=width, minwidth=width if stretch else 20, anchor=anchor, stretch=stretch)
+        table.tag_configure("interrompido", foreground="#b91c1c")
+
+        table.pack(fill="both", expand=True)
+        table.bind("<Double-1>", self._on_registration_double_click)
+        table.insert("", tk.END, values=("-", "-", "Sem registos nesta fase", "", ""))
+        return table
+
     #Função que devolve o asset_id da linha se o rato estiver em cima da célula "Protocolo"
     # de um exame; senão devolve None
     def _protocol_cell_at(self, event, table):
@@ -334,11 +365,34 @@ class CaseDetailedView:
         self._fill_media_table(self.scanner_table, scan_rows)
 
     def _load_registration_rows(self):
-        if self.case_id is None:
-            self._fill_media_table(self.registration_table, [])
+        table = self.registration_table
+        for item_id in table.get_children():
+            table.delete(item_id)
+
+        runs = get_case_registration_runs(self.case_id) if self.case_id is not None else []
+        if not runs:
+            table.insert("", tk.END, values=("-", "-", "Sem registos nesta fase", "", ""))
             return
-        registration_rows = get_case_registration_rows(self.case_id)
-        self._fill_media_table(self.registration_table, registration_rows)
+
+        for run_id, started_at, operator_name, status, n_recipes, n_success, selected, link in runs:
+            if status == "concluido":
+                attempts = f"{n_success or 0} de {n_recipes or 0} com sucesso"
+            else:
+                # "a_correr" só fica assim se a app fechou a meio: para quem vê, foi interrompido
+                attempts = f"interrompido · {n_success or 0} de {n_recipes or 0} com sucesso"
+            table.insert(
+                "",
+                tk.END,
+                iid=str(run_id),  # identificação escondida da linha, para o duplo clique e o Abrir pasta
+                values=(
+                    started_at.strftime("%d/%m/%Y %Hh%M") if started_at else "",
+                    operator_name or "",
+                    attempts,
+                    selected or "—",
+                    link or "",
+                ),
+                tags=() if status == "concluido" else ("interrompido",),
+            )
 
     def _load_model_rows(self):
         if self.case_id is None:
@@ -368,8 +422,21 @@ class CaseDetailedView:
     def _view_selected_scan(self):
         self._view_selected_row(self.scanner_table)
 
-    def _view_selected_registration(self):
-        self._view_selected_row(self.registration_table)
+    #Alinhamentos: "Abrir pasta" abre no Explorador a pasta do alinhamento selecionado
+    def _open_selected_registration_folder(self):
+        selected = self.registration_table.selection()
+        if not selected or not selected[0].isdigit():
+            messagebox.showwarning("Abrir pasta", "Seleciona primeiro um alinhamento da tabela.")
+            return
+        open_folder_external(self.registration_table.item(selected[0], "values")[4])
+
+    #Alinhamentos: duplo clique numa linha abre as tentativas desse alinhamento
+    def _on_registration_double_click(self, event):
+        linha = self.registration_table.identify_row(event.y)
+        if not linha.isdigit():  # a linha "Sem registos" não tem alinhamento
+            return
+        data = self.registration_table.item(linha, "values")[0]
+        open_registration_attempts_popup(self.frame, int(linha), f"Tentativas do alinhamento de {data}")
 
     def _view_selected_model(self):
         self._view_selected_row(self.model_table)

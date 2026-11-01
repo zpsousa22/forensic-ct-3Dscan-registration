@@ -5,13 +5,13 @@ from auth import get_current_user, get_current_role
 from crc.audit import log_audit_event
 from crc.permissions import can
 from crc.add_asset import get_assets_dir, get_project_root
-from pipeline.align import run_alignment, pele_da_tc, alinhar
-from pipeline.pipelines import RECEITAS
+from pipeline.align import pele_da_tc, alinhar
+from pipeline.pipelines import RECEITAS, PIPELINE_VERSION
 from pipeline.ct_io import listar_series
 from pipeline.scan_io import ler_scan
 from uuid import uuid4
 from config import get_connection
-from crc.utils import ASSET_TABLE, CT_TABLE, SCAN_TABLE, REGISTRATION_TABLE, MODEL_3D_TABLE, OPERATOR_TABLE, CASE_TABLE, CT_SERIES_TABLE, REGISTRATION_METRIC_TABLE
+from crc.utils import ASSET_TABLE, CT_TABLE, SCAN_TABLE, REGISTRATION_TABLE, MODEL_3D_TABLE, OPERATOR_TABLE, CASE_TABLE, CT_SERIES_TABLE, REGISTRATION_METRIC_TABLE, REGISTRATION_RUN_TABLE
 import json
 from datetime import date, datetime
 from pathlib import Path
@@ -66,85 +66,6 @@ def get_available_scan_for_registration(case_id):
     finally:
         cursor.close()
         conn.close()
-
-# Função que regista uma registration, liga um CT e um Scan já existentes,
-# corre o alinhamento (que gera o ficheiro de resultado) e grava o caminho na BD
-def insert_registration(ct_id, scan_id, operator_id, date, case_id, process_number):
-    if not can(get_current_role(), "assets_editar"):
-        return False, "Não tens permissão para adicionar exames/assets."
-
-    conn = get_connection()
-    if conn is None:
-        return False, "Não foi possível ligar à base de dados."
-
-    cursor = conn.cursor()
-    try:
-        # 1) insere a linha, ainda sem link
-        cursor.execute(
-            f"""
-                INSERT INTO `{REGISTRATION_TABLE}` (ct_id, scan_id, operator_id, date, link)
-                VALUES (%s, %s, %s, %s, %s)
-            """,
-            (ct_id, scan_id, operator_id, date, ""),
-        )
-
-        # 2) id real que o MySQL acabou de atribuir a esta linha
-        registration_id = cursor.lastrowid
-
-        # 3) monta o nome do ficheiro e a pasta de destino
-        filename = f"caso{case_id}_regist{registration_id}_{date}.txt"
-        folder_name = f"{process_number}_{case_id}"
-        destination_dir = os.path.join(get_assets_dir(), folder_name, "Registration")
-        os.makedirs(destination_dir, exist_ok=True)
-        destination_path = os.path.join(destination_dir, filename)
-
-        # 4) vai buscar os caminhos absolutos do CT e do Scan de entrada
-        ct_relative_link = get_link_by_id(CT_TABLE, "ct_id", ct_id)
-        scan_relative_link = get_link_by_id(SCAN_TABLE, "scan_id", scan_id)
-        if ct_relative_link is None or scan_relative_link is None:
-            conn.rollback()
-            return False, "Não foi possível localizar o ficheiro do CT ou do Scan selecionado."
-
-        ct_path = os.path.join(get_project_root(), ct_relative_link)
-        scan_path = os.path.join(get_project_root(), scan_relative_link)
-
-        # 5) corre o alinhamento (por agora, só cria o ficheiro stub)
-        ok, error_message = run_alignment(ct_path, scan_path, destination_path)
-        if not ok:
-            conn.rollback()
-            print("Erro ao gerar registration:", error_message)
-            return False, error_message
-
-        # 6) caminho relativo, para gravar na BD (mesma lógica do copy_image_to_assets)
-        relative_destination = os.path.relpath(destination_path, get_project_root())
-        relative_destination = relative_destination.replace("\\", "/")
-
-        # 7) atualiza a linha já inserida, agora com o link certo
-        cursor.execute(
-            f"UPDATE `{REGISTRATION_TABLE}` SET link = %s WHERE registration_id = %s",
-            (relative_destination, registration_id),
-        )
-
-        conn.commit()
-        log_audit_event(get_current_user(), case_id, f"Alinhamento criado (ct_id={ct_id}, scan_id={scan_id})", registration_id=registration_id)
-        return True, None
-    except mysql.connector.errors.IntegrityError as e:
-        conn.rollback()
-        if e.errno == 1452:
-            return False, "O CT, o Scan ou o operador indicado já não existem."
-        print("Erro de integridade ao inserir registration:", e)
-        return False, "Não foi possível guardar o alinhamento. Verifica os dados introduzidos."
-    except Exception as e:
-        conn.rollback()
-        print("Erro ao inserir registration:", e)
-        return False, "Erro ao inserir o alinhamento."
-    finally:
-        cursor.close()
-        conn.close()
-
-# Função que devolve as registrations de um caso, para mostrar na tabela (sem o ID, só data/operador/link)
-def get_case_registration_rows(case_id):
-    return [(date, name, link) for _, date, name, link in get_case_registrations_for_model(case_id)]
 
 # Função que devolve todas registrations de um caso, para escolher qual dá origem ao Modelo 3D
 def get_case_registrations_for_model(case_id):
@@ -213,25 +134,6 @@ def insert_model_3d(registration_id, operator_id, date, link, case_id):
     finally:
         cursor.close()
         conn.close()
-
-# Função genérica que devolve o link (caminho do ficheiro) de uma linha, dado o nome da tabela, a coluna de ID e o valor do ID
-def get_link_by_id(table_name, id_column, id_value):
-    conn = get_connection()
-    if conn is None:
-        return None
-
-    cursor = conn.cursor()
-    try:
-        cursor.execute(f"SELECT link FROM `{table_name}` WHERE {id_column} = %s", (id_value,))
-        row = cursor.fetchone()
-        return row[0] if row else None
-    except Exception as e:
-        print("Erro ao obter link:", e)
-        return None
-    finally:
-        cursor.close()
-        conn.close()
-
 
 #Função que junta tudo o que é preciso para alinhar um par TC + scan: caminhos, série de superfície,
 # caso, intervalo TC -> scan e onde guardar a pele. Devolve (dicionário, None) ou (None, mensagem).
@@ -326,22 +228,21 @@ def _para_json(obj):
     return str(obj)
 
 
-#Função que grava o resultado de UMA receita: ficheiro JSON + linha na registration +
-# avaliação no scan todo na registration_metric, tudo na mesma transação.
+#Função que grava UMA tentativa (uma receita) de um alinhamento: ficheiro JSON na pasta do alinhamento +
+# linha na registration (ligada ao alinhamento, registration_run) + avaliação no scan todo na
+# registration_metric, tudo na mesma transação. O audit é um só por alinhamento (no run_alignment_batch).
 # Devolve (True, None, registration_id) ou (False, mensagem, None).
-def save_alignment_result(run_id, inputs, resultado, operator_id):
+def save_alignment_result(inputs, resultado, operator_id):
     if not can(get_current_role(), "assets_editar"):
         return False, "Não tens permissão para adicionar alinhamentos.", None
 
-    # 1) O ficheiro JSON com tudo, na pasta Registration do caso
+    # 1) O ficheiro JSON com tudo, dentro da pasta do alinhamento
     receita = resultado["receita"].replace("+", "_")
-    # O JSON vai para a pasta do clique; se não vier nenhuma (ex.: script de teste), cria-se uma com a data de hoje
-    run_dir = Path(inputs.get("run_dir") or Path(inputs["registration_dir"]) / f"{date.today()}_{run_id[:8]}")
-    caminho_json = run_dir / f"alinhamento_{receita}.json"
+    caminho_json = Path(inputs["run_dir"]) / f"alinhamento_{receita}.json"
     try:
         caminho_json.parent.mkdir(parents=True, exist_ok=True)
         with open(caminho_json, "w", encoding="utf-8") as f:
-            json.dump({"run_id": run_id, "entradas": inputs, "resultado": resultado},
+            json.dump({"run_id": inputs["run_uuid"], "entradas": inputs, "resultado": resultado},
                       f, ensure_ascii=False, indent=2, default=_para_json)
     except OSError as e:
         return False, f"Erro ao gravar o ficheiro do alinhamento: {e}", None
@@ -363,22 +264,20 @@ def save_alignment_result(run_id, inputs, resultado, operator_id):
         cursor.execute(
             f"""
                 INSERT INTO `{REGISTRATION_TABLE}` (
-                    ct_id, scan_id, operator_id, date, link,
-                    run_id, recipe, pipeline_version, ct_series_id, status, transform_matrix,
+                    registration_run_id, ct_id, scan_id, operator_id, date, link,
+                    recipe, status, transform_matrix,
                     fitness_coarse_pct, fitness_final_pct, rmse_mm, overlap_xi_pct,
-                    interval_ct_scan_min, duration_s, warnings
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    duration_s, warnings
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
-                inputs["ct_id"], inputs["scan_id"], operator_id, date.today(), link,
-                run_id, resultado["receita"], resultado["versao"], inputs["ct_series_id"],
-                resultado["status"],
+                inputs["registration_run_id"], inputs["ct_id"], inputs["scan_id"], operator_id, date.today(), link,
+                resultado["receita"], resultado["status"],
                 json.dumps(resultado["matriz"]) if sucesso else None,
                 pct(resultado.get("fitness_grosseiro")),
                 pct(resultado.get("fitness_final")),
                 resultado.get("rmse_mm"),
                 pct(resultado.get("xi")),
-                inputs["interval_min"],
                 round(resultado["duracao_s"], 1),
                 "; ".join(resultado["avisos"]) or None,
             ),
@@ -402,77 +301,118 @@ def save_alignment_result(run_id, inputs, resultado, operator_id):
             )
 
         conn.commit()
-        log_audit_event(
-            get_current_user(), inputs["case_id"],
-            f"Alinhamento {resultado['receita']} ({resultado['status']}) — run {run_id[:8]}",
-            registration_id=registration_id,
-        )
         return True, None, registration_id
     except Exception as e:
         conn.rollback()
         caminho_json.unlink(missing_ok=True)  # a BD não gravou: o JSON também sai
-        print("Erro ao gravar o alinhamento:", e)
+        print("Erro ao gravar a tentativa:", e)
         return False, "Erro ao gravar o alinhamento.", None
     finally:
         cursor.close()
         conn.close()
 
-#Função que corre TODAS as receitas para um par TC + scan (o que o botão "Alinhar" faz).
-# A pele e o scan carregam-se uma vez; cada receita grava-se logo que acaba, com o mesmo run_id.
-# report(passo, total, texto) dá notícias a quem chamou (a barra de progresso, ou um print no teste).
-# Devolve (True, resumo, None) ou (False, resumo_ate_ali, mensagem).
-def run_alignment_batch(ct_id, scan_id, operator_id, report):
-    if not can(get_current_role(), "assets_editar"):
-        return False, None, "Não tens permissão para adicionar alinhamentos."
 
-    receitas = list(RECEITAS)
+#Função que cria a linha do alinhamento (um clique em "Alinhar") na registration_run, com estado "a_correr".
+# Devolve (registration_run_id, None) ou (None, mensagem).
+def _create_registration_run(inputs, operator_id, inicio):
+    conn = get_connection()
+    if conn is None:
+        return None, "Não foi possível ligar à base de dados."
+
+    cursor = conn.cursor()
+    try:
+        link = os.path.relpath(inputs["run_dir"], get_project_root()).replace("\\", "/")
+        cursor.execute(
+            f"""
+                INSERT INTO `{REGISTRATION_RUN_TABLE}` (
+                    run_uuid, ct_id, scan_id, ct_series_id, operator_id, started_at, link,
+                    pipeline_version, interval_ct_scan_min, status
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'a_correr')
+            """,
+            (
+                inputs["run_uuid"], inputs["ct_id"], inputs["scan_id"], inputs["ct_series_id"], operator_id,
+                inicio.replace(microsecond=0), link, PIPELINE_VERSION, inputs["interval_min"],
+            ),
+        )
+        conn.commit()
+        return cursor.lastrowid, None
+    except Exception as e:
+        conn.rollback()
+        print("Erro ao criar o alinhamento:", e)
+        return None, "Erro ao criar o alinhamento na base de dados."
+    finally:
+        cursor.close()
+        conn.close()
+
+
+#Função que fecha o alinhamento no fim: estado (concluido/interrompido), duração e contagem das tentativas
+def _finish_registration_run(registration_run_id, estado, duracao_s, tentativas):
+    conn = get_connection()
+    if conn is None:
+        return False
+
+    cursor = conn.cursor()
+    try:
+        n_sucesso = sum(1 for t in tentativas if t["status"] == "sucesso")
+        cursor.execute(
+            f"""
+                UPDATE `{REGISTRATION_RUN_TABLE}`
+                SET status = %s, duration_s = %s, n_recipes = %s, n_success = %s
+                WHERE registration_run_id = %s
+            """,
+            (estado, round(duracao_s, 1), len(tentativas), n_sucesso, registration_run_id),
+        )
+        conn.commit()
+        return True
+    except Exception as e:
+        conn.rollback()
+        print("Erro ao fechar o alinhamento:", e)
+        return False
+    finally:
+        cursor.close()
+        conn.close()
+
+
+#Função com o trabalho pesado de um alinhamento: pele da TC, scan e as receitas, uma a seguir à outra.
+# Cada tentativa grava-se logo que acaba. Devolve (True, None) ou (False, mensagem).
+def _run_recipes(inputs, receitas, operator_id, report, resumo):
     total = len(receitas) + 2  # pele + scan + uma por receita
-    run_id = str(uuid4())
-    resumo = {"run_id": run_id, "receitas": []}
 
-    # 1) As entradas (caminhos, série de superfície, onde fica a pele)
-    inputs, erro = get_alignment_inputs(ct_id, scan_id)
-    if erro:
-        return False, resumo, erro
-
-    # Uma pasta por clique dentro de Registration: data e hora + início do run_id (liga à BD)
-    inputs["run_dir"] = str(Path(inputs["registration_dir"]) / f"{datetime.now():%Y-%m-%d_%Hh%M}_{run_id[:8]}")
-
-    # 2) A pele da TC. As séries só se leem se o STL ainda não existir (é a parte lenta)
+    # 1) A pele da TC. As séries só se leem se o STL ainda não existir (é a parte lenta)
     report(1, total, "A preparar a pele da TC…")
     try:
         ficheiros = None
         if not Path(inputs["skin_stl"]).exists():
             series = listar_series(inputs["ct_folder"])
             if inputs["series_uid"] not in series:
-                return False, resumo, "A série de superfície não está na pasta da TC."
+                return False, "A série de superfície não está na pasta da TC."
             ficheiros = series[inputs["series_uid"]]["ficheiros"]
         malha_tc = pele_da_tc(ficheiros, inputs["skin_stl"])
     except Exception as e:
         print("Erro ao preparar a pele da TC:", e)
-        return False, resumo, f"Erro ao preparar a pele da TC: {e}"
+        return False, f"Erro ao preparar a pele da TC: {e}"
 
-    # 3) O scan (OBJ + MTL + PNG verificados)
+    # 2) O scan (OBJ + MTL + PNG verificados)
     report(2, total, "A ler o scan…")
     try:
         scan = ler_scan(inputs["scan_obj"])
     except Exception as e:
         print("Erro ao ler o scan:", e)
-        return False, resumo, f"Erro ao ler o scan: {e}"
+        return False, f"Erro ao ler o scan: {e}"
 
-    # 4) As receitas, uma a seguir à outra. Uma "falha" conhecida (ex.: o grosseiro não encaixou)
-    # grava-se como falha e segue; só um erro inesperado ou a BD a falhar param tudo
+    # 3) As receitas. Uma "falha" conhecida (ex.: o grosseiro não encaixou) grava-se como falha
+    # e segue; só um erro inesperado ou a BD a falhar param tudo
     for i, receita in enumerate(receitas, start=1):
         report(2 + i, total, f"Receita {i} de {len(receitas)} · {receita}")
         try:
             resultado = alinhar(receita, malha_tc, scan)
         except Exception as e:
             print(f"Erro inesperado na receita {receita}:", e)
-            return False, resumo, f"Erro inesperado na receita {receita}: {e}"
+            return False, f"Erro inesperado na receita {receita}: {e}"
 
-        ok, erro, registration_id = save_alignment_result(run_id, inputs, resultado, operator_id)
+        ok, erro, registration_id = save_alignment_result(inputs, resultado, operator_id)
         if not ok:
-            return False, resumo, f"Receita {receita}: {erro}"
+            return False, f"Receita {receita}: {erro}"
 
         resumo["receitas"].append({
             "receita": receita,
@@ -481,4 +421,114 @@ def run_alignment_batch(ct_id, scan_id, operator_id, report):
             "mediana_mm": resultado.get("scan_todo", {}).get("mediana_mm"),
         })
 
-    return True, resumo, None
+    return True, None
+
+
+#Função que faz UM alinhamento (o que o botão "Alinhar" faz): cria o alinhamento na registration_run,
+# corre todas as receitas (cada uma é uma tentativa na registration) e no fim fecha o alinhamento
+# e regista um só evento no audit.
+# report(passo, total, texto) dá notícias a quem chamou (a barra de progresso).
+# Devolve (True, resumo, None) ou (False, resumo_ate_ali, mensagem).
+def run_alignment_batch(ct_id, scan_id, operator_id, report):
+    if not can(get_current_role(), "assets_editar"):
+        return False, None, "Não tens permissão para adicionar alinhamentos."
+
+    receitas = list(RECEITAS)
+    run_uuid = str(uuid4())
+    resumo = {"run_id": run_uuid, "receitas": []}
+
+    # 1) As entradas (caminhos, série de superfície, onde fica a pele)
+    inputs, erro = get_alignment_inputs(ct_id, scan_id)
+    if erro:
+        return False, resumo, erro
+
+    # 2) O alinhamento: pasta com a data e a hora + início do código único, e a linha na registration_run
+    inicio = datetime.now()
+    inputs["run_uuid"] = run_uuid
+    inputs["run_dir"] = str(Path(inputs["registration_dir"]) / f"{inicio:%Y-%m-%d_%Hh%M}_{run_uuid[:8]}")
+    registration_run_id, erro = _create_registration_run(inputs, operator_id, inicio)
+    if erro:
+        return False, resumo, erro
+    inputs["registration_run_id"] = registration_run_id
+
+    # 3) O trabalho pesado. Aconteça o que acontecer, o alinhamento fecha-se a seguir
+    try:
+        ok, erro = _run_recipes(inputs, receitas, operator_id, report, resumo)
+    except Exception as e:
+        print("Erro inesperado no alinhamento:", e)
+        ok, erro = False, f"Erro inesperado: {e}"
+
+    # 4) Fechar o alinhamento e deixar um só registo no audit
+    estado = "concluido" if ok else "interrompido"
+    _finish_registration_run(registration_run_id, estado, (datetime.now() - inicio).total_seconds(), resumo["receitas"])
+    n_sucesso = sum(1 for t in resumo["receitas"] if t["status"] == "sucesso")
+    log_audit_event(
+        get_current_user(), inputs["case_id"],
+        f"Alinhamento {run_uuid[:8]} ({estado}): {n_sucesso} de {len(resumo['receitas'])} tentativas com sucesso",
+    )
+    return ok, resumo, erro
+
+
+#Função que devolve os alinhamentos (um por clique) de um caso, para a tabela do separador Alinhamentos.
+# Cada linha: (registration_run_id, started_at, operador, status, n_recipes, n_success, receita escolhida, link)
+def get_case_registration_runs(case_id):
+    conn = get_connection()
+    if conn is None:
+        return []
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            f"""
+                SELECT rr.registration_run_id, rr.started_at, o.name, rr.status, rr.n_recipes, rr.n_success,
+                       (SELECT r.recipe FROM `{REGISTRATION_TABLE}` r
+                        WHERE r.registration_run_id = rr.registration_run_id AND r.is_selected = 1
+                        LIMIT 1),
+                       rr.link
+                FROM `{REGISTRATION_RUN_TABLE}` rr
+                INNER JOIN `{CT_TABLE}` c ON c.ct_id = rr.ct_id
+                INNER JOIN `{ASSET_TABLE}` a ON a.asset_id = c.asset_id
+                INNER JOIN `{OPERATOR_TABLE}` o ON o.operator_id = rr.operator_id
+                WHERE a.case_id = %s
+                ORDER BY rr.started_at DESC, rr.registration_run_id DESC
+            """,
+            (case_id,),
+        )
+        return cursor.fetchall()
+    except Exception as e:
+        print("Erro ao listar os alinhamentos do caso:", e)
+        return []
+    finally:
+        cursor.close()
+        conn.close()
+
+
+#Função que devolve as tentativas (uma por receita) de um alinhamento, com as métricas do scan todo.
+# Cada linha: (receita, estado, fitness grosseiro, fitness final, RMSE, xi, mediana, P95,
+#              % até 2 mm, % até 5 mm, duração, avisos, is_selected)
+def get_run_attempts(registration_run_id):
+    conn = get_connection()
+    if conn is None:
+        return []
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            f"""
+                SELECT r.recipe, r.status, r.fitness_coarse_pct, r.fitness_final_pct, r.rmse_mm, r.overlap_xi_pct,
+                       m.median_mm, m.p95_mm, m.pct_le_2mm, m.pct_le_5mm, r.duration_s, r.warnings, r.is_selected
+                FROM `{REGISTRATION_TABLE}` r
+                LEFT JOIN `{REGISTRATION_METRIC_TABLE}` m
+                       ON m.registration_id = r.registration_id AND m.zone = 'scan_todo'
+                WHERE r.registration_run_id = %s
+                ORDER BY r.registration_id
+            """,
+            (registration_run_id,),
+        )
+        return cursor.fetchall()
+    except Exception as e:
+        print("Erro ao listar as tentativas do alinhamento:", e)
+        return []
+    finally:
+        cursor.close()
+        conn.close()

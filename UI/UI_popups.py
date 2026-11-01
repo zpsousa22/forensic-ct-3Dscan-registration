@@ -8,7 +8,7 @@ import threading
 from crc.operator import insert_operator, get_all_users_basic, get_all_operators, get_or_create_operator_for_user
 from crc.add_asset import copy_image_to_assets, copy_folder_to_assets,copy_scan_to_assets, remove_copied_asset
 from crc.protocol_checks import validate_answers, label_for, REJECTION_CHECKS
-from crc.registration import get_case_registrations_for_model, insert_model_3d, get_available_ct_for_registration, get_available_scan_for_registration, run_alignment_batch
+from crc.registration import get_case_registrations_for_model, insert_model_3d, get_available_ct_for_registration, get_available_scan_for_registration, run_alignment_batch, get_run_attempts
 from crc.users import change_own_password
 from crc.cases import get_all_cases
 from crc.case_detailed import insert_asset_with_media, get_exam_protocol, validate_scan_times
@@ -568,6 +568,75 @@ def open_registration_popup(parent, case_id, process_number, session_user_id, on
 
     alinhar_button = ttk.Button(dialog, text="Alinhar", command=alinhar_click)
     alinhar_button.grid(row=4, column=0, columnspan=2, pady=(6, 8))
+
+#Pop-up só de leitura com as tentativas (uma por receita) de um alinhamento, lado a lado com as métricas
+# do scan todo. As falhas ficam a vermelho; a escolhida (quando houver escolha automática) fica a verde.
+def open_registration_attempts_popup(parent, registration_run_id, title):
+    attempts = get_run_attempts(registration_run_id)
+    if not attempts:
+        messagebox.showwarning("Tentativas", "Este alinhamento não tem tentativas gravadas.", parent=parent)
+        return
+
+    dialog = tk.Toplevel(parent)
+    dialog.title(title)
+    dialog.transient(parent)
+    dialog.grab_set()
+
+    # (coluna, título, largura, alinhamento)
+    columns = (
+        ("recipe", "Receita", 115, "w"),
+        ("status", "Estado", 70, "center"),
+        ("fit_coarse", "Fitness grosseiro (%)", 140, "e"),
+        ("fit_final", "Fitness final (%)", 120, "e"),
+        ("rmse", "RMSE (mm)", 85, "e"),
+        ("xi", "ξ (%)", 60, "e"),
+        ("median", "Mediana (mm)", 105, "e"),
+        ("p95", "P95 (mm)", 80, "e"),
+        ("le2", "≤ 2 mm (%)", 90, "e"),
+        ("le5", "≤ 5 mm (%)", 90, "e"),
+        ("duration", "Duração (s)", 90, "e"),
+        ("warnings", "Avisos", 380, "w"),
+    )
+
+    frame = ttk.Frame(dialog, padding=10)
+    frame.pack(fill="both", expand=True)
+
+    # Barra para andar para o lado (os avisos podem ser compridos); arrumada antes da tabela, para ficar por baixo
+    xscroll = ttk.Scrollbar(frame, orient="horizontal")
+    xscroll.pack(side="bottom", fill="x")
+
+    table = ttk.Treeview(
+        frame, columns=[c[0] for c in columns], show="headings",
+        height=len(attempts), selectmode="browse", xscrollcommand=xscroll.set,
+    )
+    xscroll.configure(command=table.xview)
+    for key, text, width, anchor in columns:
+        table.heading(key, text=text)
+        table.column(key, width=width, minwidth=width, anchor=anchor, stretch=(key == "warnings"))
+    table.tag_configure("falha", foreground="#b91c1c")
+    table.tag_configure("escolhida", foreground="#1a7f37")
+
+    # Números com vírgula e as casas certas; "—" quando não há valor (ex.: tentativa que falhou)
+    def numero(valor, casas):
+        return "—" if valor is None else f"{float(valor):.{casas}f}".replace(".", ",")
+
+    for (recipe, status, fit_coarse, fit_final, rmse, xi, median, p95,
+         le2, le5, duration, warnings, is_selected) in attempts:
+        tags = ("falha",) if status == "falha" else ("escolhida",) if is_selected else ()
+        table.insert(
+            "", tk.END,
+            values=(
+                recipe, status, numero(fit_coarse, 2), numero(fit_final, 2), numero(rmse, 3), numero(xi, 2),
+                numero(median, 2), numero(p95, 1), numero(le2, 1), numero(le5, 1), numero(duration, 1),
+                warnings or "",
+            ),
+            tags=tags,
+        )
+    table.pack(fill="both", expand=True)
+
+    ttk.Button(dialog, text="Fechar", command=dialog.destroy).pack(pady=(0, 10))
+    dialog.bind("<Escape>", lambda _e: dialog.destroy())
+
 
 def show_success(parent, message, title="Ação concluída com sucesso"):
     dialog = tk.Toplevel(parent)

@@ -75,3 +75,18 @@ def open_file_external(relative_path):
         return
 
     os.startfile(absolute_path, "openas")
+
+
+# Abrir uma pasta no Explorador (a partir do caminho relativo guardado na BD)
+def open_folder_external(relative_path):
+    if not relative_path:
+        messagebox.showwarning("Abrir pasta", "Esta linha não tem pasta associada.")
+        return
+
+    absolute_path = os.path.join(get_project_root(), relative_path)
+
+    if not os.path.isdir(absolute_path):
+        messagebox.showerror("Abrir pasta", f"Pasta não encontrada:\n{absolute_path}")
+        return
+
+    os.startfile(absolute_path)
