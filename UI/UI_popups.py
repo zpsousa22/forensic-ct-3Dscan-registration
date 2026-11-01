@@ -8,7 +8,7 @@ import threading
 from crc.operator import insert_operator, get_all_users_basic, get_all_operators, get_or_create_operator_for_user
 from crc.add_asset import copy_image_to_assets, copy_folder_to_assets,copy_scan_to_assets, remove_copied_asset
 from crc.protocol_checks import validate_answers, label_for, REJECTION_CHECKS
-from crc.registration import get_case_registrations_for_model, insert_model_3d, get_available_ct_for_registration, get_available_scan_for_registration, run_alignment_batch, get_run_attempts
+from crc.registration import get_case_registrations_for_model, insert_model_3d, get_available_ct_for_registration, get_available_scan_for_registration, run_alignment_batch, get_run_attempts, get_last_registration_run
 from crc.users import change_own_password
 from crc.cases import get_all_cases
 from crc.case_detailed import insert_asset_with_media, get_exam_protocol, validate_scan_times
@@ -555,6 +555,15 @@ def open_registration_popup(parent, case_id, process_number, session_user_id, on
         scan_id = scan_options.get(scan_var.get())
         if ct_id is None or scan_id is None:
             messagebox.showwarning("Alinhar", "Escolhe um CT e um Scan.", parent=dialog)
+            return
+
+        # Se este par já foi alinhado, pergunta antes de repetir (evita alinhamentos repetidos por engano)
+        anterior = get_last_registration_run(ct_id, scan_id)
+        if anterior is not None and not messagebox.askyesno(
+            "Alinhar",
+            f"Este par TC + scan já foi alinhado a {anterior:%d/%m/%Y} às {anterior:%Hh%M}.\n\nQueres alinhar outra vez?",
+            parent=dialog,
+        ):
             return
 
         # Bloqueia tudo e arranca o trabalhador

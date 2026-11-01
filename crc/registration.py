@@ -532,3 +532,31 @@ def get_run_attempts(registration_run_id):
     finally:
         cursor.close()
         conn.close()
+
+
+#Função que devolve a data e hora do último alinhamento CONCLUÍDO deste par TC + scan (ou None se não houver).
+# Serve para o pop-up avisar antes de alinhar outra vez o mesmo par.
+def get_last_registration_run(ct_id, scan_id):
+    conn = get_connection()
+    if conn is None:
+        return None
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            f"""
+                SELECT started_at FROM `{REGISTRATION_RUN_TABLE}`
+                WHERE ct_id = %s AND scan_id = %s AND status = 'concluido'
+                ORDER BY started_at DESC
+                LIMIT 1
+            """,
+            (ct_id, scan_id),
+        )
+        row = cursor.fetchone()
+        return row[0] if row else None
+    except Exception as e:
+        print("Erro ao procurar alinhamentos anteriores:", e)
+        return None
+    finally:
+        cursor.close()
+        conn.close()
