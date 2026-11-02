@@ -41,8 +41,8 @@ def icp(pontos_scan, pontos_tc, matriz_inicial, resolver, dist_max_mm,
         d2 = distancias[validos] ** 2
         k = max(3, int(round(estimar_xi(d2) * len(d2))))
         erro_robusto = float(np.sqrt(np.sort(d2)[:k].mean()))
-        # RMSE só dos melhores pares (mesma regra do trim). É este que o alarme vigia:
-        # zonas que nunca vão encaixar (corpo mexido) não fazem disparar o alarme.
+        # RMSE só dos melhores pares (mesma regra do trim). Só fica registado no histórico:
+        # desde a versão 0.3 já não há alarme sobre ele (ver mais abaixo).
         pares = indices[validos]
         if normais_tc is None:
             passo = resolver(movidos[validos], pontos_tc[pares])
@@ -61,12 +61,10 @@ def icp(pontos_scan, pontos_tc, matriz_inicial, resolver, dist_max_mm,
         historico.append({"iteracao": iteracao, "rmse_mm": rmse, "pares": n_pares,
                           "passo_mm": passo_mm, "passo_graus": passo_graus, "erro_robusto_mm": erro_robusto})
 
-        melhor_erro = min(h["erro_robusto_mm"] for h in historico)
-        if erro_robusto > 1.5 * melhor_erro:
-            raise IcpDivergiu(f"Iteração {iteracao}: o erro robusto ({erro_robusto:.2f} mm) ficou mais de 50% "
-                              f"acima do melhor já atingido ({melhor_erro:.2f} mm) - o ICP está a divergir.")
-        # Divergir = piorar muito. Subir um bocadinho (o método a ir para o compromisso que
-        # prefere, ou a tremer à volta do fim) não é divergir - foram dois falsos alarmes.
+        # Versão 0.3: saiu o alarme "erro robusto > 1,5 x o melhor já atingido".
+        # Nas 3 versões que teve deu falsos alarmes em 4 dos 5 métodos finos (trim+curv, gicp, p2p, p2pl)
+        # e nunca apanhou uma divergência a sério (teste de repetibilidade, CASO1, 2/11/2026).
+        # Fica a proteção dos pares (lá em cima) e o máximo de iterações.
 
         if len(historico) > 1:
             if abs(historico[-2]["rmse_mm"] - rmse) < tol_erro_mm:

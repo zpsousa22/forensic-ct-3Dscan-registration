@@ -38,7 +38,7 @@ class PCADegenerado(ErroAlinhamento):
     """Dois eixos do corpo têm tamanho quase igual - o PCA não os consegue distinguir."""
 
 class IcpDivergiu(ErroAlinhamento):
-    """O ICP perdeu-se: o erro subiu várias vezes seguidas ou os pares desapareceram."""
+    """O ICP perdeu-se: os pares a menos de dist_max desapareceram (o scan fugiu da TC)."""
 
 class GrosseiroFalhou(ErroAlinhamento):
     """Depois do alinhamento grosseiro, o scan ficou longe demais da TC para o ICP começar."""

@@ -20,7 +20,8 @@ from pipeline.prepare import subamostrar, calcular_normais
 from pipeline.quality import avaliar
 from pipeline.transforms import aplicar
 
-PIPELINE_VERSION = "0.2"
+PIPELINE_VERSION = "0.3"
+# 0.3 (2/11/2026): saiu o alarme de divergência do erro robusto no fine_base.icp (falsos alarmes).
 
 PARAMETROS = {
     "voxel_mm": 3.0,                  # tamanho do cubo da simplificação
