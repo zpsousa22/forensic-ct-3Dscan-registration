@@ -411,7 +411,7 @@ def validate_scan_times(start_text, end_text, passes_text):
 # `answers` são as respostas ao protocolo: {codigo: {"resposta": "sim"/"nao"/"", "nota": texto}}.
 # Só se aplica a ct/scan. Fica opcional enquanto os pop-ups não estiverem todos
 # atualizados; quando estiverem, passa a obrigatória.
-def insert_asset_with_media(case_id, operator_id, date, link, media_type, answers=None, scan_times=None):
+def insert_asset_with_media(case_id, operator_id, date, link, media_type, answers=None, scan_times=None, link_filled=None):
     if not can(get_current_role(), "assets_editar"):
         return False, "Não tens permissão para adicionar exames/assets."
 
@@ -475,6 +475,10 @@ def insert_asset_with_media(case_id, operator_id, date, link, media_type, answer
             if media_type == "scan" and scan_times:
                 colunas += list(scan_times.keys())
                 valores += list(scan_times.values())
+            # Scan: a exportação com preenchimento (só visualização); o link é a simples, usada no alinhamento
+            if media_type == "scan" and link_filled:
+                colunas.append("link_filled")
+                valores.append(link_filled)
             nomes = ", ".join(f"`{c}`" for c in colunas)
             marcadores = ", ".join(["%s"] * len(colunas))
             cursor.execute(

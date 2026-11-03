@@ -193,18 +193,30 @@ def _check_scan_files(paths):
     return True, None
 
 
-#Função para copiar o scan (OBJ + MTL + PNG) para uma pasta própria em assets/ e devolver o
-# caminho relativo do OBJ. Os ficheiros mantêm o nome original (o OBJ e o MTL apontam uns
-# para os outros pelo nome); quem leva o nome novo é a pasta.
-def copy_scan_to_assets(source_paths, case_id, process_number, media_type):
-    if not source_paths:
-        return False, "Nenhum ficheiro selecionado.", None
+#Subpastas das duas exportações do scan (protocolo, 02/11/2026)
+SCAN_UNFILLED_SUBFOLDER = "unfilled"   # sem preenchimento de buracos: é o que o alinhamento usa
+SCAN_FILLED_SUBFOLDER = "filled"       # com preenchimento de buracos: só para visualização
 
-    ok, message = _check_scan_files(source_paths)
-    if not ok:
-        return False, message, None
 
-    total_bytes = sum(os.path.getsize(p) for p in source_paths)
+#Função para copiar as duas exportações do scan (cada uma OBJ + MTL + PNG) para uma pasta própria em
+# assets/, cada exportação na sua subpasta, e devolver os caminhos relativos dos dois OBJ (simples, preenchido).
+# Os ficheiros mantêm o nome original (o OBJ e o MTL apontam uns para os outros pelo nome);
+# quem leva o nome novo é a pasta. As subpastas evitam choques quando o Artec dá o mesmo nome às duas.
+def copy_scan_to_assets(unfilled_paths, filled_paths, case_id, process_number, media_type):
+    if not unfilled_paths or not filled_paths:
+        return False, "Seleciona as duas exportações do scan: a simples e a preenchida.", None, None
+
+    for nome, paths in (("simples", unfilled_paths), ("preenchido", filled_paths)):
+        ok, message = _check_scan_files(paths)
+        if not ok:
+            return False, f"Scan {nome}: {message}", None, None
+
+    obj_unfilled = next(p for p in unfilled_paths if p.lower().endswith(".obj"))
+    obj_filled = next(p for p in filled_paths if p.lower().endswith(".obj"))
+    if os.path.normcase(os.path.abspath(obj_unfilled)) == os.path.normcase(os.path.abspath(obj_filled)):
+        return False, "Escolheste o mesmo OBJ para o scan simples e para o preenchido.", None, None
+
+    total_bytes = sum(os.path.getsize(p) for p in unfilled_paths + filled_paths)
 
     folder_name = f"{process_number}_{case_id}"
     destination_dir = os.path.join(get_assets_dir(), folder_name, media_type)
@@ -215,22 +227,27 @@ def copy_scan_to_assets(source_paths, case_id, process_number, media_type):
     if free_bytes < total_bytes * 1.1:
         needed_gb = total_bytes / 1024**3
         free_gb = free_bytes / 1024**3
-        return False, f"Sem espaço no disco: o scan tem {needed_gb:.1f} GB e só há {free_gb:.1f} GB livres.", None
+        return False, f"Sem espaço no disco: o scan tem {needed_gb:.1f} GB e só há {free_gb:.1f} GB livres.", None, None
 
     timestamp = datetime.now().strftime("%d-%m-%Y")
     destination_path = os.path.join(destination_dir, f"caso{case_id}_{media_type}_{timestamp}")
     destination_path = _build_unique_destination(destination_path)
 
     try:
-        os.makedirs(destination_path)
-        for path in source_paths:
-            shutil.copy2(path, destination_path)
+        for subfolder, paths in ((SCAN_UNFILLED_SUBFOLDER, unfilled_paths), (SCAN_FILLED_SUBFOLDER, filled_paths)):
+            os.makedirs(os.path.join(destination_path, subfolder))
+            for path in paths:
+                shutil.copy2(path, os.path.join(destination_path, subfolder))
     except OSError as exc:
-        # Se a cópia falhar a meio (ex.: pen retirada), apaga o que já foi copiado
+        # Se a cópia falhar a meio (ex.: pen retirada), apaga o que já foi copiado (as duas subpastas)
         shutil.rmtree(destination_path, ignore_errors=True)
-        return False, f"Erro ao copiar o scan: {exc}", None
+        return False, f"Erro ao copiar o scan: {exc}", None, None
 
-    obj = next(p for p in source_paths if p.lower().endswith(".obj"))
-    obj_destination = os.path.join(destination_path, os.path.basename(obj))
-    relative_destination = os.path.relpath(obj_destination, get_project_root()).replace("\\", "/")
-    return True, f"Scan copiado com sucesso ({len(source_paths)} ficheiros).", relative_destination
+    #Caminho relativo do OBJ dentro da sua subpasta, com / em vez de \ (por causa do MySQL)
+    def relative_obj(subfolder, obj):
+        obj_destination = os.path.join(destination_path, subfolder, os.path.basename(obj))
+        return os.path.relpath(obj_destination, get_project_root()).replace("\\", "/")
+
+    n_ficheiros = len(unfilled_paths) + len(filled_paths)
+    return (True, f"Scan copiado com sucesso ({n_ficheiros} ficheiros, 2 exportações).",
+            relative_obj(SCAN_UNFILLED_SUBFOLDER, obj_unfilled), relative_obj(SCAN_FILLED_SUBFOLDER, obj_filled))

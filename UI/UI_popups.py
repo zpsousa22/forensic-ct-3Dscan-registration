@@ -136,44 +136,78 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
     ttk.Label(date_frame, text="/").pack(side="left", padx=3)
     ttk.Combobox(date_frame, values=YEAR_OPTIONS, textvariable=year_var, width=6, state="readonly").pack(side="left")
 
-    ttk.Label(dialog, text="Ficheiro/Pasta:").grid(row=4, column=0, sticky="w", padx=8, pady=6)
-    link_var = tk.StringVar(value="Nenhum ficheiro selecionado")
-    ttk.Label(dialog, textvariable=link_var, width=35).grid(row=4, column=1, sticky="w", padx=8, pady=6)
+    # Linha da TC: a pasta DICOM. Só aparece quando o tipo é CT (o scan tem os seus botões no quadro "Scan 3D").
+    ct_title = ttk.Label(dialog, text="Pasta da TC:")
+    ct_title.grid(row=4, column=0, sticky="w", padx=8, pady=6)
+    link_var = tk.StringVar(value="Nenhuma pasta selecionada")
+    ct_link_label = ttk.Label(dialog, textvariable=link_var, width=35)
+    ct_link_label.grid(row=4, column=1, sticky="w", padx=8, pady=6)
 
     # Guarda só a origem; a cópia para assets/ só acontece ao carregar em Guardar.
-    # "label" é o texto mostrado no pop-up (a pasta da TC, ou os nomes dos ficheiros do scan).
+    # Na TC é a pasta; no scan é a exportação SIMPLES (a PREENCHIDA fica em selected_filled).
     selected_source = {"value": None, "label": ""}
+    selected_filled = {"value": None, "label": ""}
 
     def choose_file():
-        if type_options[type_var.get()] == "ct":
-            # A TC é uma pasta DICOM (centenas/milhares de ficheiros), não um ficheiro
-            source = filedialog.askdirectory(title="Selecionar pasta DICOM da TC", parent=dialog)
-            label = source
-        else:
-            # O scan são vários ficheiros (OBJ + MTL + PNG): escolhem-se todos de uma vez (Ctrl+clique)
-            source = list(filedialog.askopenfilenames(
-                title="Selecionar OBJ, MTL e PNG do scan (Ctrl+clique)",
-                filetypes=[("Scan 3D", "*.obj *.mtl *.png"), ("Todos os ficheiros", "*.*")],
-                parent=dialog,
-            ))
-            label = ", ".join(os.path.basename(p) for p in source)
+        # A TC é uma pasta DICOM (centenas/milhares de ficheiros), não um ficheiro
+        source = filedialog.askdirectory(title="Selecionar pasta DICOM da TC", parent=dialog)
         if not source:
             return
         selected_source["value"] = source
-        selected_source["label"] = label
-        link_var.set(label)
+        selected_source["label"] = source
+        link_var.set(source)
 
-    ttk.Button(dialog, text="Selecionar", command=choose_file).grid(
-        row=5, column=1, sticky="w", padx=8, pady=(0, 6)
-    )
+    ct_button = ttk.Button(dialog, text="Selecionar", command=choose_file)
+    ct_button.grid(row=5, column=1, sticky="w", padx=8, pady=(0, 6))
 
-    # Horas e n.º de passagens do scan — só aparecem quando o tipo é Scan.
-    # Escolhem-se de listas (como a data), por isso não há formato para errar.
+    # Quadro do scan — só aparece quando o tipo é Scan.
+    # Primeiro os ficheiros (as duas exportações do Artec), depois as horas e as passagens.
     HORAS = [f"{h:02d}" for h in range(24)]
     MINUTOS = [f"{m:02d}" for m in range(60)]
 
     scan_frame = ttk.LabelFrame(dialog, text="Scan 3D")
     scan_frame.grid(row=6, column=0, columnspan=2, sticky="ew", padx=8, pady=(8, 0))
+
+    # Cada exportação são vários ficheiros (OBJ + MTL + PNG): escolhem-se todos de uma vez (Ctrl+clique)
+    unfilled_var = tk.StringVar(value="Nenhum ficheiro selecionado")
+    filled_var = tk.StringVar(value="Nenhum ficheiro selecionado")
+
+    #Função que abre a janela para escolher uma exportação e guarda a escolha em "destino"
+    def choose_scan_export(destino, texto_var, titulo):
+        source = list(filedialog.askopenfilenames(
+            title=titulo,
+            filetypes=[("Scan 3D", "*.obj *.mtl *.png"), ("Todos os ficheiros", "*.*")],
+            parent=dialog,
+        ))
+        if not source:
+            return
+        destino["value"] = source
+        destino["label"] = ", ".join(os.path.basename(p) for p in source)
+        texto_var.set(destino["label"])
+
+    ttk.Label(scan_frame, text="1. Exportação simples (sem preenchimento) — usada no alinhamento").grid(
+        row=0, column=0, columnspan=2, sticky="w", padx=8, pady=(6, 2)
+    )
+    ttk.Button(
+        scan_frame, text="Selecionar simples",
+        command=lambda: choose_scan_export(
+            selected_source, unfilled_var, "Scan SIMPLES (sem preenchimento): OBJ, MTL e PNG (Ctrl+clique)"
+        ),
+    ).grid(row=1, column=0, sticky="w", padx=8, pady=2)
+    ttk.Label(scan_frame, textvariable=unfilled_var, wraplength=260).grid(row=1, column=1, sticky="w", padx=8, pady=2)
+
+    ttk.Label(scan_frame, text="2. Exportação preenchida (com preenchimento) — só para visualizar").grid(
+        row=2, column=0, columnspan=2, sticky="w", padx=8, pady=(8, 2)
+    )
+    ttk.Button(
+        scan_frame, text="Selecionar preenchido",
+        command=lambda: choose_scan_export(
+            selected_filled, filled_var, "Scan PREENCHIDO (com preenchimento): OBJ, MTL e PNG (Ctrl+clique)"
+        ),
+    ).grid(row=3, column=0, sticky="w", padx=8, pady=2)
+    ttk.Label(scan_frame, textvariable=filled_var, wraplength=260).grid(row=3, column=1, sticky="w", padx=8, pady=2)
+
+    ttk.Separator(scan_frame, orient="horizontal").grid(row=4, column=0, columnspan=2, sticky="ew", padx=8, pady=8)
 
     #Função que cria uma hora com duas listas, [HH] : [MM], e devolve as variáveis das duas
     def time_picker(row, text):
@@ -187,21 +221,29 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
         ttk.Combobox(frame, values=MINUTOS, textvariable=minuto, width=4, state="readonly").pack(side="left")
         return hora, minuto
 
-    scan_start_h, scan_start_m = time_picker(0, "Hora de início:")
-    scan_end_h, scan_end_m = time_picker(1, "Hora de fim:")
+    scan_start_h, scan_start_m = time_picker(5, "Hora de início:")
+    scan_end_h, scan_end_m = time_picker(6, "Hora de fim:")
 
-    ttk.Label(scan_frame, text="N.º de passagens:").grid(row=2, column=0, sticky="w", padx=8, pady=4)
+    ttk.Label(scan_frame, text="N.º de passagens:").grid(row=7, column=0, sticky="w", padx=8, pady=4)
     scan_passes = tk.StringVar(value="")
     ttk.Spinbox(
         scan_frame, from_=1, to=50, textvariable=scan_passes, width=5
-    ).grid(row=2, column=1, sticky="w", padx=8, pady=4)
+    ).grid(row=7, column=1, sticky="w", padx=8, pady=(4, 8))
 
-    #Função que mostra o quadro do scan só quando o tipo escolhido é Scan
+    #Função que mostra a linha da TC ou o quadro do scan, consoante o tipo escolhido
     def update_scan_fields():
         if type_options[type_var.get()] == "scan":
             scan_frame.grid()
+            for widget in (ct_title, ct_link_label, ct_button):
+                widget.grid_remove()
         else:
             scan_frame.grid_remove()
+            for widget in (ct_title, ct_link_label, ct_button):
+                widget.grid()
+
+    #Função que devolve o texto onde se mostra o progresso da cópia (a linha da TC ou a do scan simples)
+    def source_var():
+        return link_var if type_options[type_var.get()] == "ct" else unfilled_var
 
     update_scan_fields()
 
@@ -216,7 +258,10 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
             update_scan_fields()
             # Trocar de tipo invalida o que estava escolhido (pasta da TC ≠ ficheiro do scan)
             selected_source["value"] = None
-            link_var.set("Nenhum ficheiro selecionado")
+            link_var.set("Nenhuma pasta selecionada")
+            unfilled_var.set("Nenhum ficheiro selecionado")
+            selected_filled["value"] = None
+            filled_var.set("Nenhum ficheiro selecionado")
         type_combo.bind("<<ComboboxSelected>>", on_type_changed)
 
     def save():
@@ -230,7 +275,12 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
             return
 
         if not source_path:
-            messagebox.showwarning("Adicionar Imagem/Exame", "Seleciona um ficheiro ou pasta.")
+            aviso = "Seleciona a pasta da TC." if media_type == "ct" else "Seleciona a exportação simples do scan."
+            messagebox.showwarning("Adicionar Imagem/Exame", aviso)
+            return
+
+        if media_type == "scan" and not selected_filled["value"]:
+            messagebox.showwarning("Adicionar Imagem/Exame", "Seleciona também o scan preenchido.")
             return
 
         # Valida as respostas ANTES de copiar: não vale a pena copiar 2 GB para depois falhar
@@ -262,28 +312,33 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
         exam_date = f"{year_var.get()}-{month_var.get()}-{day_var.get()}"
 
         # Cópia para assets/ — a TC pode demorar minutos e a janela fica parada até acabar
-        link_var.set("A copiar... não feches a janela")
+        source_var().set("A copiar... não feches a janela")
         dialog.config(cursor="watch")
         dialog.update_idletasks()
         folder_name = type_var.get()  # "CT" ou "Scan" — mesmo nome da subpasta
+        link_filled = None
         if media_type == "ct":
             ok, message, link = copy_folder_to_assets(source_path, case_id, process_number, folder_name)
         else:
-            ok, message, link = copy_scan_to_assets(source_path, case_id, process_number, folder_name)
+            ok, message, link, link_filled = copy_scan_to_assets(
+                source_path, selected_filled["value"], case_id, process_number, folder_name
+            )
         dialog.config(cursor="")
         if not ok:
-            link_var.set(selected_source["label"])
+            source_var().set(selected_source["label"])
             messagebox.showerror("Adicionar Imagem/Exame", message)
             return
 
         ok, error_message = insert_asset_with_media(
-            case_id, operator_id, exam_date, link, media_type, answers, scan_times=scan_times
+            case_id, operator_id, exam_date, link, media_type, answers, scan_times=scan_times,
+            link_filled=link_filled,
         )
         if not ok:
             # A BD não gravou: apaga a cópia para não ficar lixo em assets/
-            # Na TC o link é a pasta; no scan o link é o OBJ, por isso apaga-se a pasta onde ele está
-            remove_copied_asset(link if media_type == "ct" else os.path.dirname(link))
-            link_var.set(selected_source["label"])
+            # Na TC o link é a pasta; no scan o link é o OBJ dentro da subpasta unfilled/,
+            # por isso apaga-se a pasta de cima (com as duas subpastas)
+            remove_copied_asset(link if media_type == "ct" else os.path.dirname(os.path.dirname(link)))
+            source_var().set(selected_source["label"])
             messagebox.showerror("Adicionar Imagem/Exame", error_message)
             return
 
