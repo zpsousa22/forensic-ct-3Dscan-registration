@@ -4,8 +4,9 @@ zona de avaliacao v1 (tema b): os cortes que dizem que pontos do scan entram na 
 os cortes calculam-se so a partir da tc (uma vez por caso), nunca a partir de um alinhamento,
 por isso sao iguais para as 9 tentativas.
 
-por agora: crista iliaca (corte axial de baixo; fica o que esta acima).
-a seguir: acromio (cortes sagitais dos bracos) e a funcao que aplica os cortes ao scan.
+crista iliaca (corte axial de baixo; fica o que esta acima) - congelada a 4/11.
+acromio (cortes sagitais dos bracos) - em teste. metal (proteses) - so aviso.
+a seguir: a funcao que aplica os cortes ao scan.
 
 historia: a 1a versao (4/11) procurava o osso da anca como peca separada. falhou no caso1:
 a 200 hu a bacia sai colada aos femures e ao sacro (articulacoes estreitas num cadaver idoso)
@@ -83,6 +84,7 @@ def pecas_de_osso(volume, limiar_osso_hu=LIMIAR_OSSO_HU, n_pecas=N_PECAS_TABELA)
         z = indice_para_lps(volume, k0 + cortes[[0, -1]], 0, 0)[:, 2]
         cc = np.nonzero(peca.any(axis=(0, 1)))[0]
         x = indice_para_lps(volume, 0, 0, c0 + cc[[0, -1]])[:, 0]
+        ll = np.nonzero(peca.any(axis=(0, 2)))[0]
         x_centro = float(indice_para_lps(volume, 0, 0, c0 + np.nonzero(peca)[2].mean())[0, 0])
 
         tabela.append({
@@ -90,10 +92,18 @@ def pecas_de_osso(volume, limiar_osso_hu=LIMIAR_OSSO_HU, n_pecas=N_PECAS_TABELA)
             "volume_cm3": float(volumes[i] * dz * dy * dx / 1000),
             "altura_mm": float((cortes[-1] - cortes[0] + 1) * dz),
             "largura_mm": float(abs(x[1] - x[0]) + dx),
+            "profundidade_mm": float((ll[-1] - ll[0] + 1) * dy),
+            # Profundidade = de frente para trás (eixo y).
             "z_topo_mm": float(z.max()),
             "z_baixo_mm": float(z.min()),
             "lado": "esquerda" if x_centro > meio_x else "direita",
             "atravessa_meio": bool(x.min() < meio_x < x.max()),
+            "distancia_meio_mm": 0.0 if x.min() < meio_x < x.max() else float(np.abs(x - meio_x).min()),
+            "alem_do_meio_mm": float(min(x.max() - meio_x, meio_x - x.min())) if x.min() < meio_x < x.max() else 0.0,
+            # Quanto a peça passa para o outro lado do meio (0 se não o atravessa).
+            # Quão perto do meio do corpo chega a peça (0 se o atravessa).
+            "caixa": caixa,
+            # caixa = fatias de índices onde a peça está (para recortar sem varrer o volume todo).
         })
         # No LPS, x positivo = esquerda do doente.
     return rotulos, tabela, meio_x
@@ -209,3 +219,281 @@ def encontrar_crista_iliaca(volume, rotulos, tabela, meio_x, fracao_largo=FRACAO
         "perfil": {"z_mm": z, "esquerda_mm": esquerda, "direita_mm": direita, "fracao_corpo": fracao},
         "avisos": avisos,
     }
+
+
+# ---------------------------------------------------------------------------------------------
+# Acrómio (cortes sagitais) - em teste (4/11)
+#
+# 1.a tentativa (falhou no CASO1): procurar uma peça "esterno + clavículas". Não existe: a 200 HU cada
+# clavícula sai colada à omoplata (articulação acromioclavicular) e a omoplata ao úmero (ombro),
+# tudo numa peça com o braço, o antebraço e a mão (visto no Slicer, 4/11).
+# 2.a tentativa (falhou no CASO1): "comer" 1 a 3 cubinhos à superfície da peça do braço para partir as
+# articulações. À direita separou a clavícula com 1; à esquerda a articulação aguentou mais do que a
+# própria clavícula (porosa), que se partiu aos bocados com 2 e 3.
+# 3.a tentativa (esta): watershed com marcadores. Duas "fontes" - a ponta de dentro da clavícula (o ponto
+# da peça mais perto do meio do corpo) e a parte de baixo da peça (omoplata de baixo, úmero) - enchem o
+# osso, mais depressa no osso grosso; encontram-se no sítio mais estreito entre as duas, que deve ser a
+# articulação acromioclavicular. Não come osso nenhum.
+# A ponta de fora da clavícula = articulação acromioclavicular = bordo de dentro do acrómio.
+
+JANELA_OMBRO = (0.75, 0.95)
+# Fração do comprimento do corpo onde tem de estar o topo da peça do braço (ombro).
+
+FONTE_CLAVICULA = 0.005
+# Fonte 1 = osso da peça a menos de 0,5 % do comprimento do corpo (~9 mm) do ponto mais perto do meio.
+
+FONTE_RESTO = 0.03
+# Fonte 2 = osso da peça mais de 3 % do comprimento do corpo (~50 mm) abaixo da ponta de dentro da clavícula.
+# A clavícula sobe para fora (nunca desce tanto), a omoplata e o úmero descem muito mais.
+
+RECORTE_ABAIXO = 0.08
+# Só se trabalha na parte de cima da peça: até 8 % do comprimento do corpo (~140 mm) abaixo da ponta de dentro.
+
+ALONGAMENTO_MAX = 0.35
+# Forma pela direção do próprio osso: grossura / comprimento (raiz dos 2 maiores valores próprios).
+# Barra ~0,2 seja qual for a inclinação; clavícula + omoplata ~0,6 ou mais.
+
+ALEM_DO_MEIO_MAX = 0.03
+# Uma peça do ombro pode passar o meio até 3 % do comprimento do corpo (~50 mm): a ponta de dentro da
+# clavícula fica junto ao esterno e, com o meio calculado um pouco torto (TESTE008: ~25 mm), passa para o
+# "outro lado". A caixa torácica passa mais de 100 mm para os dois lados e continua fora.
+
+ALTURA_MAX_OMOPLATA = 0.15
+# Plano A2: a omoplata é a maior peça do ombro com menos de 15 % do comprimento do corpo de altura
+# (um braço inteiro tem ~35-40 %).
+
+TOPO_ACROMIO = 0.015
+# Plano A2: o acrómio = osso da metade de fora da omoplata até 1,5 % do comprimento do corpo (~27 mm)
+# abaixo do ponto mais alto dessa metade, ligado a esse ponto.
+
+COMPRIMENTO_CLAVICULA = (0.06, 0.10)
+# Comprimento da clavícula em fração do comprimento do corpo (~8 % da altura). Apanha "pedaço partido"
+# (curto) e "clavícula + omoplata" (comprido).
+
+
+def _pecas_do_ombro(tabela, lado, z_pes, comprimento):
+    """Peças candidatas desse lado (passam o meio no máximo 3 %, topo à altura dos ombros), da mais perto do meio
+    para a mais longe: a que contém a clavícula chega perto do esterno.
+    Histórico: 1.o "a maior" - falhou no caso 2 esquerdo (o ombro separou-se; a maior era úmero + antebraço);
+    2.o "só a mais perto do meio" - apanhou um grão de 2 cm3 junto ao esterno. Agora tentam-se por ordem
+    e fica a primeira que dá uma clavícula válida."""
+    candidatas = [l for l in tabela[1:]
+                  if l["lado"] == lado and l["alem_do_meio_mm"] <= ALEM_DO_MEIO_MAX * comprimento
+                  and JANELA_OMBRO[0] <= (l["z_topo_mm"] - z_pes) / comprimento <= JANELA_OMBRO[1]]
+    return sorted(candidatas, key=lambda l: (l["distancia_meio_mm"], -l["alem_do_meio_mm"]))
+
+
+def forma_do_osso(pontos):
+    """Comprimento ao longo do osso e alongamento (grossura / comprimento) pela direção do próprio osso (PCA)."""
+    if len(pontos) < 10:
+        return {"comprimento_mm": 0.0, "alongamento": 1.0}
+    # Quase nada de osso: não é uma clavícula (e não dá para medir forma).
+    centrados = pontos - pontos.mean(axis=0)
+    valores, vetores = np.linalg.eigh(np.cov(centrados.T))
+    # eigh dá os valores próprios do mais pequeno para o maior.
+    ao_longo = centrados @ vetores[:, -1]
+    return {"comprimento_mm": float(ao_longo.max() - ao_longo.min()),
+            "alongamento": float(np.sqrt(valores[-2] / valores[-1]))}
+
+
+def _separar_clavicula(volume, rotulos, peca, meio_x, comprimento_corpo):
+    """Separa a clavícula dentro da peça do braço por watershed. Devolve (máscara, caixa do recorte, info)."""
+    from skimage.segmentation import watershed
+    dz, dy, dx = volume["espacamento_mm"]
+    caixa = peca["caixa"]
+    mascara = rotulos[caixa] == peca["peca"]
+    k0, l0, c0 = caixa[0].start, caixa[1].start, caixa[2].start
+
+    x_col = indice_para_lps(volume, 0, 0, c0 + np.arange(mascara.shape[2]))[:, 0]
+    z_k = indice_para_lps(volume, k0 + np.arange(mascara.shape[0]), 0, 0)[:, 2]
+    dist_meio = np.abs(x_col - meio_x)
+
+    cols_com_osso = mascara.any(axis=(0, 1))
+    d_min = dist_meio[cols_com_osso].min()
+    perto = mascara & (dist_meio <= d_min + FONTE_CLAVICULA * comprimento_corpo)[None, None, :]
+    z_dentro = float(z_k[np.nonzero(perto)[0]].mean())
+    # Fonte 1: o osso da peça mais perto do meio = a ponta de dentro da clavícula (junto ao esterno).
+
+    em_cima = z_k >= z_dentro - RECORTE_ABAIXO * comprimento_corpo
+    ks = np.nonzero(em_cima)[0]
+    corte = slice(ks.min(), ks.max() + 1)
+    mascara, perto, z_k = mascara[corte], perto[corte], z_k[corte]
+    # Só a parte de cima da peça (ombro): mais rápido e sem a mão e o antebraço.
+
+    resto = mascara & (z_k <= z_dentro - FONTE_RESTO * comprimento_corpo)[:, None, None]
+    espessura = ndimage.distance_transform_edt(mascara, sampling=(dz, dy, dx))
+    # Grossura do osso em cada cubinho (distância à superfície, em mm).
+    if resto.any():
+        marcadores = np.zeros(mascara.shape, dtype=np.int32)
+        marcadores[resto] = 2
+        marcadores[perto] = 1
+        regioes = watershed(-espessura, marcadores, mask=mascara)
+        # A água enche do grosso para o fino; as duas fontes encontram-se no sítio mais estreito entre elas.
+        clavicula = regioes == 1
+        metodo = "watershed"
+    else:
+        regioes = mascara.astype(np.int32)
+        clavicula = mascara
+        metodo = "peça sozinha"
+        # Sem osso lá em baixo: a peça inteira é a candidata (clavícula solta, ou um grão que vai falhar).
+
+    caixa_recorte = (slice(k0 + corte.start, k0 + corte.stop), caixa[1], caixa[2])
+    resto_regiao = (regioes == 2) if metodo == "watershed" else None
+    k, l, c = np.nonzero(clavicula)
+    pontos = indice_para_lps(volume, caixa_recorte[0].start + k, l0 + l, c0 + c)
+    info = forma_do_osso(pontos)
+    info["volume_cm3"] = float(clavicula.sum() * dz * dy * dx / 1000)
+    info["fracao_comprimento"] = info["comprimento_mm"] / comprimento_corpo
+    info["metodo"] = metodo
+    info["espessura_fronteira_mm"] = float(np.median(espessura[
+        clavicula & ndimage.binary_dilation(regioes == 2)])) if (regioes == 2).any() else None
+    # Grossura do osso onde as duas águas se encontraram: deve ser pequena (uma ponte fina = a articulação).
+    return clavicula, caixa_recorte, {**info, "pontos": pontos, "resto": resto_regiao}
+
+
+def acromio_pela_omoplata(volume, mascara, caixa, meio_x, comprimento_corpo):
+    """Plano A2: bordo de dentro do acrómio tirado da omoplata (máscara recortada com a sua caixa).
+    Metade de fora da omoplata -> parte mais alta (acrómio) -> ponto mais perto do meio."""
+    k, l, c = np.nonzero(mascara)
+    if len(k) < 10:
+        return None
+    pontos = indice_para_lps(volume, caixa[0].start + k, caixa[1].start + l, caixa[2].start + c)
+    dist = np.abs(pontos[:, 0] - meio_x)
+    fora = dist > np.median(dist)
+    # Metade de fora: tira o ângulo superior da omoplata, que fica junto à coluna e também é alto.
+    z_topo = pontos[fora, 2].max()
+    no_topo = fora & (pontos[:, 2] >= z_topo - TOPO_ACROMIO * comprimento_corpo)
+
+    topo = np.zeros(mascara.shape, dtype=bool)
+    topo[k[no_topo], l[no_topo], c[no_topo]] = True
+    bocados, _ = ndimage.label(topo)
+    i_mais_alto = np.flatnonzero(no_topo)[np.argmax(pontos[no_topo, 2])]
+    acromio = bocados == bocados[k[i_mais_alto], l[i_mais_alto], c[i_mais_alto]]
+    # Só o bocado ligado ao ponto mais alto (o acrómio), não outros ossos que calhem à mesma altura.
+
+    ka, la, ca = np.nonzero(acromio)
+    pa = indice_para_lps(volume, caixa[0].start + ka, caixa[1].start + la, caixa[2].start + ca)
+    da = np.abs(pa[:, 0] - meio_x)
+    dentro = int(np.argmin(da))
+    return {"x_mm": float(pa[dentro, 0]), "distancia_meio_mm": float(da[dentro]),
+            "ponta_dentro": pa[dentro].tolist(), "ponta_fora_mm": float(da.max()),
+            "volume_cm3": float(acromio.sum() * np.prod(volume["espacamento_mm"]) / 1000),
+            "mascara": acromio}
+
+
+def encontrar_acromios(volume, rotulos, tabela, meio_x):
+    """Planos sagitais pelo bordo de dentro do acrómio = ponta de fora da clavícula, de cada lado.
+    Não inventa: encontrado = False (ou um lado em falta) com o motivo."""
+    z_pes, z_cabeca = comprimento_do_corpo(tabela)
+    comprimento = z_cabeca - z_pes
+    avisos, lados = [], {}
+
+    for lado in ("esquerda", "direita"):
+        candidatas = _pecas_do_ombro(tabela, lado, z_pes, comprimento)
+        if not candidatas:
+            avisos.append(f"Nenhuma peça do ombro da {lado}.")
+            continue
+        tentativas = []
+        for peca in candidatas:
+            clavicula, caixa, info = _separar_clavicula(volume, rotulos, peca, meio_x, comprimento)
+            problemas = []
+            if info["alongamento"] > ALONGAMENTO_MAX:
+                problemas.append(f"não é barra (alongamento {info['alongamento']:.2f})")
+            a, b = COMPRIMENTO_CLAVICULA
+            if not a <= info["fracao_comprimento"] <= b:
+                problemas.append(f"comprimento {info['comprimento_mm']:.0f} mm = {info['fracao_comprimento']:.1%} do corpo")
+            pontos = info.pop("pontos")
+            dist = np.abs(pontos[:, 0] - meio_x)
+            fora = int(np.argmax(dist))
+            info.update({"x_mm": float(pontos[fora, 0]), "distancia_meio_mm": float(dist[fora]),
+                         "ponta_fora": pontos[fora].tolist(), "distancia_meio_dentro_mm": float(dist.min()),
+                         "fracao_corpo": float((pontos[fora, 2] - z_pes) / comprimento)})
+            tentativa = {"peca": peca, "clavicula": clavicula, "caixa": caixa, "info": info,
+                         "valida": not problemas, "problemas": problemas}
+            tentativas.append(tentativa)
+            if not problemas:
+                break
+            # Esta peça não deu uma clavícula: passa à seguinte (mais longe do meio).
+        escolhida = tentativas[-1]
+        lados[lado] = {**escolhida, "tentativas": tentativas, "metodo_plano": None}
+        if escolhida["valida"]:
+            lados[lado]["metodo_plano"] = "clavícula"
+            resto = escolhida["info"].get("resto")
+            if resto is not None:
+                a2 = acromio_pela_omoplata(volume, resto, escolhida["caixa"], meio_x, comprimento)
+                lados[lado]["comparacao_a2"] = a2
+                # Nos lados em que a clavícula funcionou, calcula também o A2 na omoplata (o "resto" do
+                # watershed) para medir o erro do substituto.
+            continue
+
+        avisos.append(f"À {lado}: nenhuma das {len(tentativas)} peças do ombro deu uma clavícula; "
+                      f"plano pelo acrómio da omoplata (A2).")
+        omoplatas = [p for p in candidatas if p["altura_mm"] < ALTURA_MAX_OMOPLATA * comprimento]
+        if not omoplatas:
+            avisos.append(f"À {lado}: sem omoplata separada para o A2.")
+            continue
+        omoplata = max(omoplatas, key=lambda p: p["volume_cm3"])
+        mascara = rotulos[omoplata["caixa"]] == omoplata["peca"]
+        a2 = acromio_pela_omoplata(volume, mascara, omoplata["caixa"], meio_x, comprimento)
+        if a2 is None:
+            continue
+        lados[lado].update({"metodo_plano": "acrómio pela omoplata (A2)", "omoplata": omoplata, "a2": a2,
+                            "valida": True, "peca": omoplata})
+        lados[lado]["info"] = {**lados[lado]["info"], "x_mm": a2["x_mm"]}
+
+    validos = {l: v for l, v in lados.items() if v.get("valida")}
+    resultado = {"encontrado": len(validos) == 2, "lados": lados, "avisos": avisos}
+    for lado, v in validos.items():
+        resultado[f"x_{lado}_mm"] = v["info"]["x_mm"]
+    return resultado
+
+
+# ---------------------------------------------------------------------------------------------
+# Metal (próteses, parafusos) - só aviso
+
+LIMIAR_METAL_HU = 2500
+# Osso mais denso ~2000 HU; o metal satura a TC (3071 na GE do IML). Acima de 2500 = metal.
+
+MIN_VOXEIS_METAL = 20
+# Um corte só conta como "com metal" se tiver pelo menos isto (ignora píxeis soltos de ruído).
+
+JUNTAR_METAL = 0.02
+# Zonas de metal a menos de 2 % do comprimento do corpo umas das outras contam como uma só.
+
+AVISO_METAL_MIN_VOXEIS = 1000
+# Só se avisa com metal a sério (prótese, parafusos). Grãos de 20-200 cubinhos (fecho do saco, clipes,
+# elétrodos) davam dezenas de falsos alarmes no TESTE008.
+
+
+def encontrar_metal(volume, tabela):
+    """Em que alturas do corpo há metal. Devolve lista de zonas (fração do corpo de início e fim)."""
+    z_pes, z_cabeca = comprimento_do_corpo(tabela)
+    por_corte = np.array([(volume["hu"][k] > LIMIAR_METAL_HU).sum() for k in range(volume["hu"].shape[0])])
+    com_metal = por_corte >= MIN_VOXEIS_METAL
+    zonas = []
+    bandas, n = ndimage.label(com_metal)
+    for b in range(1, n + 1):
+        ks = np.where(bandas == b)[0]
+        z = indice_para_lps(volume, ks[[0, -1]], 0, 0)[:, 2]
+        f = (np.sort(z) - z_pes) / (z_cabeca - z_pes)
+        zona = {"fracao_inicio": float(f[0]), "fracao_fim": float(f[1]), "voxeis": int(por_corte[ks].sum())}
+        if zonas and zona["fracao_inicio"] - zonas[-1]["fracao_fim"] <= JUNTAR_METAL:
+            zonas[-1]["fracao_fim"] = zona["fracao_fim"]
+            zonas[-1]["voxeis"] += zona["voxeis"]
+        else:
+            zonas.append(zona)
+    return zonas
+
+
+def avisos_metal(zonas):
+    """Avisos se houver metal à altura da bacia/anca (estraga a crista) ou dos ombros (acrómio)."""
+    avisos = []
+    for zona in zonas:
+        if zona["voxeis"] < AVISO_METAL_MIN_VOXEIS:
+            continue
+        for nome, (a, b) in (("bacia/anca (crista)", (0.45, 0.70)), ("ombros (acrómio)", (0.75, 0.90))):
+            # Ombros só até 90 %: a 92 % está a boca (obturações e coroas dão metal e não interessam).
+            if zona["fracao_inicio"] <= b and zona["fracao_fim"] >= a:
+                avisos.append(f"Metal entre {zona['fracao_inicio']:.0%} e {zona['fracao_fim']:.0%} do corpo, "
+                              f"à altura da {nome}: prótese? Verificar no Slicer.")
+    return avisos
