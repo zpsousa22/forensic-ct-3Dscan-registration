@@ -6,7 +6,7 @@ por isso sao iguais para as 9 tentativas.
 
 crista iliaca (corte axial de baixo; fica o que esta acima) - congelada a 4/11.
 acromio (cortes sagitais dos bracos) - em teste. metal (proteses) - so aviso.
-a seguir: a funcao que aplica os cortes ao scan.
+zona completa: calcular_zona (uma vez por tc) e na_zona (que pontos do scan alinhado ficam dentro).
 
 historia: a 1a versao (4/11) procurava o osso da anca como peca separada. falhou no caso1:
 a 200 hu a bacia sai colada aos femures e ao sacro (articulacoes estreitas num cadaver idoso)
@@ -497,3 +497,46 @@ def avisos_metal(zonas):
                 avisos.append(f"Metal entre {zona['fracao_inicio']:.0%} e {zona['fracao_fim']:.0%} do corpo, "
                               f"à altura da {nome}: prótese? Verificar no Slicer.")
     return avisos
+
+
+# ---------------------------------------------------------------------------------------------
+# A zona completa (passo 4)
+
+VERSAO_ZONA = "v1"
+
+
+def calcular_zona(volume):
+    """Os cortes da zona v1 a partir da TC (uma vez por TC; iguais para as 9 tentativas).
+    Devolve um resumo pequeno (só números e texto, pronto a gravar em JSON)."""
+    from pipeline.surface import isolar_corpo
+    sem_mesa, _ = isolar_corpo(volume, limiar_hu=-500)
+    # Sem a mesa: senão o apoio da cabeça e o tampo passam os 200 HU e entram nas peças de osso.
+    rotulos, tabela, meio_x = pecas_de_osso(sem_mesa)
+    crista = encontrar_crista_iliaca(sem_mesa, rotulos, tabela, meio_x)
+    acromio = encontrar_acromios(sem_mesa, rotulos, tabela, meio_x)
+    lados = acromio["lados"]
+    zona = {
+        "versao": VERSAO_ZONA,
+        "z_crista_mm": crista["z_mm"],
+        "x_direita_mm": acromio.get("x_direita_mm"),
+        "x_esquerda_mm": acromio.get("x_esquerda_mm"),
+        "metodo_direita": lados.get("direita", {}).get("metodo_plano"),
+        "metodo_esquerda": lados.get("esquerda", {}).get("metodo_plano"),
+        "meio_x_mm": meio_x,
+        "z_pes_mm": crista["z_pes_mm"],
+        "z_cabeca_mm": crista["z_cabeca_mm"],
+        "avisos": crista["avisos"] + acromio["avisos"],
+    }
+    zona["completa"] = None not in (zona["z_crista_mm"], zona["x_direita_mm"], zona["x_esquerda_mm"])
+    if not zona["completa"]:
+        zona["avisos"].append("Zona incompleta: falta pelo menos um corte; não se avalia na zona.")
+    return zona
+
+
+def na_zona(pontos, zona):
+    """Verdadeiro nos pontos (LPS, já alinhados) acima da crista e entre os dois planos sagitais."""
+    if not zona.get("completa"):
+        raise ValueError("A zona está incompleta: não dá para dizer que pontos estão dentro.")
+    pontos = np.asarray(pontos)
+    x_min, x_max = sorted((zona["x_direita_mm"], zona["x_esquerda_mm"]))
+    return (pontos[:, 2] >= zona["z_crista_mm"]) & (pontos[:, 0] >= x_min) & (pontos[:, 0] <= x_max)
