@@ -62,13 +62,19 @@ def is_valid_password(password):
     return has_upper and has_lower and has_digit
 
 # Abrir ficheiro externamente (a partir do caminho relativo guardado na BD)
-# com a caixa "Abrir com..." nativa do Windows, sem depender de nenhuma aplicação fixa
+# com a caixa "Abrir com..." nativa do Windows, sem depender de nenhuma aplicação fixa.
+# Se o caminho for uma pasta (a TC), abre-a no Explorador
 def open_file_external(relative_path):
     if not relative_path or relative_path == "Sem registos nesta fase":
         messagebox.showwarning("Visualizar", "Esta linha não tem ficheiro associado.")
         return
 
     absolute_path = os.path.join(get_project_root(), relative_path)
+
+    # A TC está guardada como pasta (DICOM): abre-se a pasta no Explorador
+    if os.path.isdir(absolute_path):
+        os.startfile(absolute_path)
+        return
 
     if not os.path.isfile(absolute_path):
         messagebox.showerror("Visualizar", f"Ficheiro não encontrado:\n{absolute_path}")

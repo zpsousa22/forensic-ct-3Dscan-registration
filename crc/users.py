@@ -15,7 +15,7 @@ def get_all_users():
     cursor = conn.cursor()
     try:
         query = f"""
-            SELECT user_id, name, password, role, status
+            SELECT user_id, name, role, status
             FROM `{USER_TABLE}`
             ORDER BY user_id
         """

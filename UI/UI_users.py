@@ -220,7 +220,7 @@ def show_users_page(parent):
 
         filtered = []
         for row in rows:
-            user_id, name, _password, role, status = row
+            user_id, name, role, status = row
             status_text = "Ativo" if int(status) == 1 else "Inativo"
             searchable_text = f"{user_id} {name} {role} {status_text}"
             if query in searchable_text.lower():
@@ -234,7 +234,7 @@ def show_users_page(parent):
 
         rows = get_filtered_rows(get_all_users())
         for index, row in enumerate(rows):
-            user_id, name, _password, role, status = row
+            user_id, name, role, status = row
             status_text = "Ativo" if int(status) == 1 else "Inativo"
             user_id_str = str(user_id)
             user_map[user_id_str] = row
@@ -268,7 +268,7 @@ def show_users_page(parent):
         if row is None:
             return
 
-        user_id, name, _password, role, status = row
+        user_id, name, role, status = row
 
         entry_name.delete(0, tk.END)
         entry_name.insert(0, name)

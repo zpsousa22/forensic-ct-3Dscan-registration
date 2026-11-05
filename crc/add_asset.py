@@ -38,39 +38,6 @@ def _build_unique_destination(destination_path):
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     return os.path.join(folder, f"{name}_{timestamp}{ext}")
 
-#Função para copiar a imagem selecionada para a pasta de assets e retornar o caminho relativo de destino
-def copy_image_to_assets(source_image_path, case_id, process_number, media_type):
-    """Copy selected image to the case's specific subfolder and return relative destination path."""
-    if not source_image_path:
-        return False, "Nenhuma imagem selecionada.", None
-
-    if not os.path.isfile(source_image_path):
-        return False, "O ficheiro selecionado não existe.", None
-
-    # Mesmo formato de nome usado em create_case_folders (crc/add_asset.py) - tem de coincidir
-    folder_name = f"{process_number}_{case_id}"
-    destination_dir = os.path.join(get_assets_dir(), folder_name, media_type)
-    # Rede de segurança: a pasta já devia existir (criada com o caso), mas garante por precaução
-    os.makedirs(destination_dir, exist_ok=True)
-
-    # Gera um nome de ficheiro consistente (caso + tipo + data/hora), mantendo a extensão original
-    _, extension = os.path.splitext(source_image_path)
-    timestamp = datetime.now().strftime("%d-%m-%Y")
-    generated_filename = f"caso{case_id}_{media_type}_{timestamp}{extension}"
-
-    destination_path = os.path.join(destination_dir, generated_filename)
-    destination_path = _build_unique_destination(destination_path)
-
-    try:
-        shutil.copy2(source_image_path, destination_path)
-        relative_destination = os.path.relpath(destination_path, get_project_root())
-        # Troca \ por / para evitar que o MySQL interprete sequências tipo \t como caracteres especiais
-        # (foi assim que os caminhos antigos ficaram corrompidos nos dados de teste)
-        relative_destination = relative_destination.replace("\\", "/")
-        return True, "Imagem adicionada com sucesso.", relative_destination
-    except OSError as exc:
-        return False, f"Erro ao copiar imagem: {exc}", None
-
 #Função que verifica se um ficheiro é DICOM: os ficheiros DICOM têm a palavra "DICM"
 def _is_dicom_file(path):
     try:
