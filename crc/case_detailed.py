@@ -6,7 +6,7 @@ from crc.permissions import can
 from datetime import datetime
 from crc.protocol_checks import validate_answers, to_columns, label_for, OBS_PREFIX, PROTOCOL_VERSION, get_checks, column_for, protocol_summary
 from config import get_connection
-from crc.utils import to_db_status, CASE_TABLE, ASSET_TABLE, CT_TABLE, SCAN_TABLE, REGISTRATION_TABLE, MODEL_3D_TABLE, OPERATOR_TABLE, CT_SERIES_TABLE 
+from crc.utils import to_db_status, CASE_TABLE, ASSET_TABLE, CT_TABLE, SCAN_TABLE, REGISTRATION_TABLE, MODEL_3D_TABLE, OPERATOR_TABLE, CT_SERIES_TABLE, REGISTRATION_RUN_TABLE 
 from crc.add_asset import get_project_root
 from pipeline.ct_io import resumo_series, escolher_serie_superficie
 
@@ -282,7 +282,8 @@ def get_case_model_rows(case_id):
             SELECT m.date, o.name, m.link
             FROM `{ASSET_TABLE}` a
             INNER JOIN `{CT_TABLE}` c ON c.asset_id = a.asset_id
-            INNER JOIN `{REGISTRATION_TABLE}` r ON r.ct_id = c.ct_id
+            INNER JOIN `{REGISTRATION_RUN_TABLE}` rr ON rr.ct_id = c.ct_id
+            INNER JOIN `{REGISTRATION_TABLE}` r ON r.registration_run_id = rr.registration_run_id
             INNER JOIN `{MODEL_3D_TABLE}` m ON m.registration_id = r.registration_id
             INNER JOIN `{OPERATOR_TABLE}` o ON o.operator_id = m.operator_id
             WHERE a.case_id = %s

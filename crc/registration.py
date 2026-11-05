@@ -244,14 +244,15 @@ def save_alignment_result(inputs, resultado, operator_id):
         cursor.execute(
             f"""
                 INSERT INTO `{REGISTRATION_TABLE}` (
-                    registration_run_id, ct_id, scan_id, operator_id, date, link,
+                    registration_run_id, link,
                     recipe, status, transform_matrix,
                     fitness_coarse_pct, fitness_final_pct, rmse_mm, overlap_xi_pct,
                     duration_s, warnings
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
+            # A TC, o scan, o operador e a data são do alinhamento (registration_run), não se repetem aqui (migração 008)
             (
-                inputs["registration_run_id"], inputs["ct_id"], inputs["scan_id"], operator_id, date.today(), link,
+                inputs["registration_run_id"], link,
                 resultado["receita"], resultado["status"],
                 json.dumps(resultado["matriz"]) if sucesso else None,
                 pct(resultado.get("fitness_grosseiro")),
