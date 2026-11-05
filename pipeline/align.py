@@ -105,3 +105,53 @@ def alinhar(receita, malha_tc, scan, zona=None):
         "duracao_s": time.time() - inicio,
     })
     return resultado
+
+
+# ---------------------------------------------------------------------------------------------
+# Encaixar o scan preenchido no simples (para o Modelo 3D com o preenchido)
+
+RECEITA_ENCAIXE = "fpfh+trim"
+# O mesmo método do alinhamento à TC: o trim ignora os remendos dos buracos (não têm par no simples).
+ENCAIXE_MEDIANA_MAX_MM = 0.5
+ENCAIXE_P95_MAX_MM = 1.0
+# "Encaixou bem": é a mesma superfície, por isso tem de dar muito abaixo da resolução da TC (~1 mm).
+# Caso 2 (5/11): mediana 0,009 mm, P95 0,03 mm; um encaixe errado dá milímetros ou centímetros.
+
+
+def encaixar_preenchido(caminho_simples, caminho_preenchido):
+    """Encaixa a exportação preenchida do Artec na simples (no caso 2 vinham a 501 mm uma da outra).
+    Devolve a matriz preenchido -> simples e quão bem encaixou (distância de cada ponto do simples
+    à superfície do preenchido já encaixado; devia dar quase zero). aceite = passou os dois limites."""
+    from pipeline.scan_io import ler_scan
+    import numpy as np
+
+    inicio = time.time()
+    simples = ler_scan(caminho_simples)
+    preenchido = ler_scan(caminho_preenchido)
+    malha_simples = trimesh.Trimesh(simples["vertices"], simples["faces"], process=True)
+    malha_preenchido = trimesh.Trimesh(preenchido["vertices"], preenchido["faces"], process=True)
+    # process=True junta os vértices repetidos (costuras da textura): cada ponto conta uma vez.
+
+    r = correr(
+        RECEITA_ENCAIXE, malha_preenchido.vertices, malha_simples.vertices,
+        normais_vertices_tc=malha_simples.vertex_normals,
+        normais_vertices_scan=malha_preenchido.vertex_normals,
+    )
+    matriz = r["matriz"]
+    d = distancia_a_superficie(malha_simples.vertices, aplicar(matriz, malha_preenchido.vertices),
+                               malha_preenchido.faces)
+    res = resumo_distancias(d)
+    cosseno = (np.trace(matriz[:3, :3]) - 1) / 2
+    return {
+        "receita": RECEITA_ENCAIXE,
+        "matriz": matriz,
+        "deslocamento_mm": float(np.linalg.norm(matriz[:3, 3])),
+        "rotacao_graus": float(np.degrees(np.arccos(np.clip(cosseno, -1, 1)))),
+        "mediana_mm": res["mediana_mm"],
+        "p95_mm": res["p95_mm"],
+        "max_mm": res["hausdorff_mm"],
+        "aceite": res["mediana_mm"] <= ENCAIXE_MEDIANA_MAX_MM and res["p95_mm"] <= ENCAIXE_P95_MAX_MM,
+        "limites_mm": {"mediana": ENCAIXE_MEDIANA_MAX_MM, "p95": ENCAIXE_P95_MAX_MM},
+        "motivo_paragem": r["info_fino"].get("motivo_paragem"),
+        "duracao_s": time.time() - inicio,
+    }

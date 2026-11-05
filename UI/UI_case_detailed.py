@@ -5,7 +5,7 @@ from auth import get_current_role
 from crc.case_detailed import get_case_by_id, get_case_ct_rows, get_case_model_rows, get_case_scan_rows, toggle_case_status, update_case_details
 from crc.permissions import can
 from crc.registration import get_case_registration_runs
-from UI.UI_popups import open_model3d_popup, open_registration_popup, open_exam_popup, show_success, open_protocol_view_popup, open_registration_attempts_popup
+from UI.UI_popups import open_registration_popup, open_exam_popup, show_success, open_protocol_view_popup, open_registration_attempts_popup
 from UI.UI_utils import open_file_external, open_folder_external, is_valid_age, DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS
 from UI.UI_theme import FONT_SUBTITLE
 
@@ -123,14 +123,12 @@ class CaseDetailedView:
 
         model_buttons_row = ttk.Frame(self.model_frame)
         model_buttons_row.pack(side="top", fill="x", pady=(0, 6))
-        self.model_add_button = ttk.Button(
-            model_buttons_row, text="+ Adicionar Modelo 3D", command=self._open_add_model3d_dialog
-        )
-        self.model_add_button.pack(side="right")
+        # Os Modelos 3D já não se adicionam à mão: nascem do alinhamento (scan da tentativa escolhida
+        # posto na posição da TC). Aqui só se veem e abrem
         self.model_view_button = ttk.Button(
             model_buttons_row, text="Visualizar", command=self._view_selected_model
         )
-        self.model_view_button.pack(side="right", padx=(0, 6))
+        self.model_view_button.pack(side="right")
 
         # Os botões de adicionar CT/Scan/Registration/Modelo3D ficam desabilitados
         # de vez para quem não tem permissão (crc/permissions.py, ação "assets_editar")
@@ -138,7 +136,6 @@ class CaseDetailedView:
             self.ct_add_button.configure(state="disabled")
             self.scan_add_button.configure(state="disabled")
             self.registration_add_button.configure(state="disabled")
-            self.model_add_button.configure(state="disabled")
 
         self.scanner_table = self._create_media_table(self.scanner_frame, with_protocol=True)
         self.ct_table = self._create_media_table(self.ct_frame, with_protocol=True)
@@ -452,27 +449,23 @@ class CaseDetailedView:
         if not linha.isdigit():  # a linha "Sem registos" não tem alinhamento
             return
         data = self.registration_table.item(linha, "values")[0]
-        open_registration_attempts_popup(self.frame, int(linha), f"Alinhamento de {data}")
+        open_registration_attempts_popup(
+            self.frame, int(linha), f"Alinhamento de {data}",
+            session_user_id=self.session_user_id, can_edit=self.can_edit_assets,
+            on_model_created=self._load_model_rows,
+        )
 
     def _view_selected_model(self):
         self._view_selected_row(self.model_table)
 
-    #Funções para abrir os popups de adicionar CT/Scan/Registration/Model3D
-    def _open_add_model3d_dialog(self):
-        if self.case_id is None:
-            return
-        process_number = self.fields["process_number"].get().strip()
-        def on_saved():
-            self._load_model_rows()
-            show_success(self.frame, "O modelo 3D foi guardado com sucesso.")
-        open_model3d_popup(self.frame, self.case_id, process_number, on_saved)
-
+    #Funções para abrir os popups de adicionar CT/Scan/Alinhamento
     def _open_add_registration_dialog(self):
         if self.case_id is None:
             return
         process_number = self.fields["process_number"].get().strip()
         def on_finished(ok, mensagem):
             self._load_registration_rows()  # sempre: mesmo a meio, as receitas já gravadas aparecem
+            self._load_model_rows()  # o Modelo 3D da escolhida nasce no fim do alinhamento
             if ok:
                 show_success(self.frame, mensagem)
             else:

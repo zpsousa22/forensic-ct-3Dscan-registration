@@ -333,3 +333,68 @@ def ler_scan(caminho_obj):
         "faces": faces_v,
         "faces_vt": faces_vt,
     }
+
+def exportar_scan_alinhado(caminho_obj, matriz, pasta_destino, nome_obj):
+    """Grava uma cópia do scan (OBJ + MTL + texturas) já posta na posição da TC pela matriz 4x4.
+
+    Só mudam as linhas 'v' (pontos: roda e desloca) e 'vn' (normais: só roda). Tudo o resto
+    (coordenadas da textura 'vt', triângulos 'f', materiais) fica igual, por isso a textura não se estraga.
+    O MTL e as imagens copiam-se para a mesma pasta, com o map_Kd a apontar só para o nome da imagem.
+    Os originais só são lidos. Devolve o caminho do OBJ novo."""
+    import os
+    import shutil
+
+    caminho_obj = Path(caminho_obj)
+    pasta_destino = Path(pasta_destino)
+
+    resumo = resumir_obj(caminho_obj)
+    if len(resumo["mtllib"]) != 1:
+        raise MalhaInvalida(
+            f"O OBJ devia apontar para 1 MTL e aponta para {len(resumo['mtllib'])}: {caminho_obj}"
+        )
+    caminho_mtl = caminho_obj.parent / resumo["mtllib"][0]
+    texturas = encontrar_texturas(caminho_mtl, ler_mtl(caminho_mtl))
+    # As mesmas verificações da leitura: se faltar o MTL ou uma imagem, pára antes de gravar o que quer que seja.
+
+    pasta_destino.mkdir(parents=True, exist_ok=True)
+
+    # 1) As imagens: copiadas com o mesmo nome
+    for textura in set(t for t in texturas.values() if t is not None):
+        shutil.copy2(textura, pasta_destino / textura.name)
+
+    # 2) O MTL: igual, mas o map_Kd passa a ter só o nome da imagem (já está ao lado)
+    nome_mtl = Path(resumo["mtllib"][0].replace("\\", "/")).name
+    with open(caminho_mtl, encoding="utf-8", errors="replace") as f_in, \
+            open(pasta_destino / nome_mtl, "w", encoding="utf-8", newline="\n") as f_out:
+        for linha in f_in:
+            partes = linha.strip().split(maxsplit=1)
+            if len(partes) == 2 and partes[0] == "map_Kd":
+                linha = f"map_Kd {Path(partes[1].replace(chr(92), '/')).name}\n"
+            f_out.write(linha)
+
+    # 3) O OBJ, linha a linha (são ~160 MB: não se carrega tudo de uma vez).
+    # Grava-se primeiro com outro nome e só no fim se troca: nunca fica um OBJ a meio com o nome certo.
+    r = np.asarray(matriz, dtype=np.float64)
+    r00, r01, r02, tx = r[0]
+    r10, r11, r12, ty = r[1]
+    r20, r21, r22, tz = r[2]
+    caminho_novo = pasta_destino / nome_obj
+    temporario = caminho_novo.with_suffix(".obj.parcial")
+    with open(caminho_obj, encoding="utf-8", errors="replace") as f_in, \
+            open(temporario, "w", encoding="utf-8", newline="\n") as f_out:
+        for linha in f_in:
+            if linha.startswith("v "):
+                x, y, z = map(float, linha.split()[1:4])
+                linha = (f"v {r00 * x + r01 * y + r02 * z + tx:.6f} {r10 * x + r11 * y + r12 * z + ty:.6f} "
+                         f"{r20 * x + r21 * y + r22 * z + tz:.6f}\n")
+                # O mesmo que transforms.aplicar, um ponto de cada vez: rodar e depois deslocar.
+            elif linha.startswith("vn "):
+                x, y, z = map(float, linha.split()[1:4])
+                linha = (f"vn {r00 * x + r01 * y + r02 * z:.6f} {r10 * x + r11 * y + r12 * z:.6f} "
+                         f"{r20 * x + r21 * y + r22 * z:.6f}\n")
+                # As normais são direções: só rodam, não se deslocam.
+            elif linha.startswith("mtllib "):
+                linha = f"mtllib {nome_mtl}\n"
+            f_out.write(linha)
+    os.replace(temporario, caminho_novo)
+    return caminho_novo

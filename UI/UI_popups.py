@@ -6,9 +6,9 @@ import queue
 import threading
 
 from crc.operator import insert_operator, get_all_users_basic, get_all_operators, get_or_create_operator_for_user
-from crc.add_asset import copy_image_to_assets, copy_folder_to_assets,copy_scan_to_assets, remove_copied_asset
+from crc.add_asset import copy_folder_to_assets, copy_scan_to_assets, remove_copied_asset
 from crc.protocol_checks import validate_answers, label_for, REJECTION_CHECKS
-from crc.registration import get_case_registrations_for_model, insert_model_3d, get_available_ct_for_registration, get_available_scan_for_registration, run_alignment_batch, get_run_attempts, get_run_summary, get_last_registration_run
+from crc.registration import create_model_for_run, get_available_ct_for_registration, get_available_scan_for_registration, run_alignment_batch, get_run_attempts, get_run_summary, get_last_registration_run
 from crc.users import change_own_password
 from crc.cases import get_all_cases
 from crc.case_detailed import insert_asset_with_media, get_exam_protocol, validate_scan_times
@@ -406,99 +406,6 @@ def open_protocol_view_popup(parent, asset_id, media_type):
 
     ttk.Button(dialog, text="Fechar", command=dialog.destroy).grid(row=3, column=0, pady=(8, 10))
 
-def open_model3d_popup(parent, case_id, process_number, on_saved):
-    registrations = get_case_registrations_for_model(case_id)
-    if not registrations:
-        messagebox.showwarning("Adicionar Modelo 3D", "Este caso ainda não tem nenhuma registration.")
-        return
-
-    operators = get_all_operators()
-    if not operators:
-        messagebox.showwarning("Adicionar Modelo 3D", "Ainda não existe nenhum operador registado.")
-        return
-
-    dialog = tk.Toplevel(parent)
-    dialog.title("Adicionar Modelo 3D")
-    dialog.transient(parent)
-    dialog.grab_set()
-
-    registration_options = {
-        f"#{reg_id} - {reg_date} - {operator_name}": reg_id
-        for reg_id, reg_date, operator_name, reg_link in registrations
-    }
-    operator_options = {f"{name} (ID {operator_id})": operator_id for operator_id, name, user_id in operators}
-    
-    ttk.Label(dialog, text="Alinhamento:").grid(row=0, column=0, sticky="w", padx=8, pady=6)
-    registration_var = tk.StringVar(value=list(registration_options.keys())[0])
-    ttk.Combobox(
-        dialog, textvariable=registration_var, values=list(registration_options.keys()), state="readonly", width=35
-    ).grid(row=0, column=1, padx=8, pady=6)
-
-    ttk.Label(dialog, text="Operador:").grid(row=1, column=0, sticky="w", padx=8, pady=6)
-    operator_var = tk.StringVar(value=list(operator_options.keys())[0])
-    ttk.Combobox(
-        dialog, textvariable=operator_var, values=list(operator_options.keys()), state="readonly", width=35
-    ).grid(row=1, column=1, padx=8, pady=6)
-
-    ttk.Label(dialog, text="Data:").grid(row=2, column=0, sticky="w", padx=8, pady=6)
-    date_frame = ttk.Frame(dialog)
-    date_frame.grid(row=2, column=1, sticky="w", padx=8, pady=6)
-    today = date.today()
-    day_var = tk.StringVar(value=f"{today.day:02d}")
-    month_var = tk.StringVar(value=f"{today.month:02d}")
-    year_var = tk.StringVar(value=str(today.year))
-    ttk.Combobox(date_frame, values=DAY_OPTIONS, textvariable=day_var, width=4, state="readonly").pack(side="left")
-    ttk.Label(date_frame, text="/").pack(side="left", padx=3)
-    ttk.Combobox(date_frame, values=MONTH_OPTIONS, textvariable=month_var, width=4, state="readonly").pack(side="left")
-    ttk.Label(date_frame, text="/").pack(side="left", padx=3)
-    ttk.Combobox(date_frame, values=YEAR_OPTIONS, textvariable=year_var, width=6, state="readonly").pack(side="left")
-
-    ttk.Label(dialog, text="Ficheiro:").grid(row=3, column=0, sticky="w", padx=8, pady=6)
-    link_var = tk.StringVar(value="Nenhum ficheiro selecionado")
-    ttk.Label(dialog, textvariable=link_var, width=35).grid(row=3, column=1, sticky="w", padx=8, pady=6)
-
-    selected_relative_path = {"value": None}
-
-    def choose_file():
-        source_path = filedialog.askopenfilename(title="Selecionar ficheiro do Modelo 3D", parent=dialog)
-        if not source_path:
-            return
-        ok, message, destination = copy_image_to_assets(source_path, case_id, process_number, "Modelo3D")
-        if not ok:
-            messagebox.showerror("Adicionar Modelo 3D", message)
-            return
-        selected_relative_path["value"] = destination
-        link_var.set(destination)
-
-    ttk.Button(dialog, text="Selecionar Ficheiro", command=choose_file).grid(
-        row=4, column=1, sticky="w", padx=8, pady=(0, 6)
-    )
-
-    def save():
-        registration_id = registration_options.get(registration_var.get())
-        operator_id = operator_options.get(operator_var.get())
-        link = selected_relative_path["value"]
-
-        if registration_id is None or operator_id is None:
-            messagebox.showwarning("Adicionar Modelo 3D", "Escolhe um alinhamento e um operador.")
-            return
-
-        if not link:
-            messagebox.showwarning("Adicionar Modelo 3D", "Seleciona um ficheiro para o Modelo 3D.")
-            return
-
-        model_date = f"{year_var.get()}-{month_var.get()}-{day_var.get()}"
-
-        ok, error_message = insert_model_3d(registration_id, operator_id, model_date, link, case_id)
-        if not ok:
-            messagebox.showerror("Adicionar Modelo 3D", error_message)
-            return
-        
-        dialog.destroy()
-        on_saved()
-
-    ttk.Button(dialog, text="Guardar", command=save).grid(row=5, column=0, columnspan=2, pady=(10, 8))
-
 #Pop-up do alinhamento: escolhe-se a TC e o scan e corre-se as receitas todas numa thread,
 # com barra de progresso. A thread nunca mexe na janela: deixa recados numa caixa (queue)
 # e a janela vai lá buscá-los de 0,2 em 0,2 s.
@@ -600,6 +507,14 @@ def open_registration_popup(parent, case_id, process_number, session_user_id, on
         n_falha = len(receitas) - n_ok
         falhas = "1 falhou" if n_falha == 1 else f"{n_falha} falharam"  # singular quando é só uma
         mensagem = f"{len(receitas)} receitas gravadas: {n_ok} com sucesso, {falhas}."
+        if ok and resumo.get("escolhida"):
+            mensagem += f"\nEscolhida: {resumo['escolhida']}."
+            if resumo.get("modelos_3d"):
+                mensagem += f"\nModelos 3D gravados: {', '.join(resumo['modelos_3d'])} (separador Modelos 3D)."
+            for aviso in resumo.get("avisos_modelos_3d", []):
+                mensagem += f"\n{aviso}"
+        elif ok:
+            mensagem += f"\nSem tentativa escolhida: {resumo.get('razao') or '—'}"
         if not ok:
             mensagem = f"{erro}\n\nAntes de parar: {mensagem}"
         dialog.destroy()
@@ -639,8 +554,11 @@ def _numero(valor, casas):
 
 
 #Pop-up do resumo de um alinhamento, para o perito: a tentativa escolhida, porquê, os números dela na zona
-# (tronco + cabeça) e os avisos. O botão "Ver as N tentativas" abre a tabela de todas.
-def open_registration_attempts_popup(parent, registration_run_id, title):
+# (tronco + cabeça), os avisos e os Modelos 3D. O botão "Ver as N tentativas" abre a tabela de todas.
+# Se faltar algum Modelo 3D (alinhamentos antigos, preenchido ainda por fazer, ficheiros apagados),
+# há um botão para o gravar.
+def open_registration_attempts_popup(parent, registration_run_id, title, session_user_id=None, can_edit=False,
+                                     on_model_created=None):
     resumo = get_run_summary(registration_run_id)
     if resumo is None:
         messagebox.showwarning("Alinhamento", "Não foi possível ler este alinhamento.", parent=parent)
@@ -695,17 +613,81 @@ def open_registration_attempts_popup(parent, registration_run_id, title):
         linha("Avisos:" if row == 3 and i == 0 else "", f"• {aviso}", row)
         row += 1
 
-    # 5) Botões
+    # 5) Os Modelos 3D da escolhida (simples e preenchido)
+    for tipo, link, existe in resumo["modelos_3d"]:
+        if existe:
+            linha(f"Modelo 3D ({tipo}):", link, row)
+        else:
+            linha(f"Modelo 3D ({tipo}):", f"{link}  (ficheiros em falta)", row, cor="#b91c1c")
+        row += 1
+
+    # 6) Botões
     botoes = ttk.Frame(frame)
     botoes.grid(row=row, column=0, columnspan=2, pady=(12, 0))
+    estado_var = tk.StringVar()
+    ttk.Label(frame, textvariable=estado_var).grid(row=row + 1, column=0, columnspan=2, pady=(6, 0))
+
+    if resumo["escolhida"] and resumo["faltam_modelos"] and can_edit:
+        caixa = queue.Queue()
+
+        # Na thread: grava os OBJ (1-2 min) e deixa o resultado na caixa
+        def trabalhador(operator_id):
+            try:
+                caixa.put(create_model_for_run(registration_run_id, operator_id))
+            except Exception as e:
+                print("Erro inesperado ao gerar o Modelo 3D:", e)
+                caixa.put((None, None, f"Erro inesperado: {e}"))
+
+        # Na janela: espera pelo resultado sem a bloquear
+        def ver_caixa():
+            try:
+                feitos, avisos, erro = caixa.get_nowait()
+            except queue.Empty:
+                dialog.after(300, ver_caixa)
+                return
+            if erro:
+                estado_var.set("")
+                gerar_button.configure(state="normal")
+                fechar_button.configure(state="normal")
+                messagebox.showerror("Modelo 3D", erro, parent=dialog)
+                return
+            dialog.destroy()
+            if on_model_created:
+                on_model_created()
+            texto = (f"Modelos 3D gravados: {', '.join(feitos)} (separador Modelos 3D)." if feitos
+                     else "Nenhum Modelo 3D novo gravado.")
+            if avisos:
+                texto += "\n\n" + "\n".join(avisos)
+            if feitos:
+                show_success(parent, texto)
+            else:
+                messagebox.showwarning("Modelos 3D", texto, parent=parent)
+
+        def gerar_click():
+            operator_id = get_or_create_operator_for_user(session_user_id)
+            if operator_id is None:
+                messagebox.showerror("Modelo 3D", "Não foi possível identificar o operador da sessão.", parent=dialog)
+                return
+            gerar_button.configure(state="disabled")
+            fechar_button.configure(state="disabled")
+            estado_var.set("A gravar os Modelos 3D… (1 a 2 minutos)")
+            threading.Thread(target=trabalhador, args=(operator_id,), daemon=True).start()
+            ver_caixa()
+
+        gerar_button = ttk.Button(botoes, text="Gerar Modelos 3D em falta", command=gerar_click)
+        gerar_button.pack(side="left", padx=6)
+
     attempts = get_run_attempts(registration_run_id)
     if attempts:
         ttk.Button(
             botoes, text=f"Ver as {len(attempts)} tentativas",
             command=lambda: _open_attempts_table(dialog, attempts, f"{title} · tentativas"),
         ).pack(side="left", padx=6)
-    ttk.Button(botoes, text="Fechar", command=dialog.destroy).pack(side="left", padx=6)
-    dialog.bind("<Escape>", lambda _e: dialog.destroy())
+    fechar_button = ttk.Button(botoes, text="Fechar", command=dialog.destroy)
+    fechar_button.pack(side="left", padx=6)
+    dialog.bind("<Escape>", lambda _e: dialog.destroy() if str(fechar_button["state"]) != "disabled" else None)
+    dialog.protocol("WM_DELETE_WINDOW", lambda: dialog.destroy() if str(fechar_button["state"]) != "disabled" else None)
+    # Enquanto se gravam os Modelos 3D a janela não fecha (a thread ainda precisa dela)
 
 
 #Pop-up só de leitura com todas as tentativas (uma por receita) de um alinhamento e as métricas na zona.

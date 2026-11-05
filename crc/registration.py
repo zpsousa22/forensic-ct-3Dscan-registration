@@ -5,10 +5,10 @@ from auth import get_current_user, get_current_role
 from crc.audit import log_audit_event
 from crc.permissions import can
 from crc.add_asset import get_assets_dir, get_project_root
-from pipeline.align import pele_da_tc, alinhar
+from pipeline.align import pele_da_tc, alinhar, encaixar_preenchido
 from pipeline.pipelines import RECEITAS, PIPELINE_VERSION
 from pipeline.ct_io import listar_series, ler_volume
-from pipeline.scan_io import ler_scan
+from pipeline.scan_io import ler_scan, exportar_scan_alinhado
 from pipeline.zone import calcular_zona
 from pipeline.selection import escolher
 from uuid import uuid4
@@ -66,32 +66,6 @@ def get_available_scan_for_registration(case_id):
         return cursor.fetchall()
     except Exception as e:
         print("Erro ao listar scans do caso para registration:", e)
-        return []
-    finally:
-        cursor.close()
-        conn.close()
-
-# Função que devolve todas registrations de um caso, para escolher qual dá origem ao Modelo 3D
-def get_case_registrations_for_model(case_id):
-    conn = get_connection()
-    if conn is None:
-        return []
-
-    cursor = conn.cursor()
-    try:
-        query = f"""
-            SELECT r.registration_id, r.date, o.name, r.link
-            FROM `{REGISTRATION_TABLE}` r
-            INNER JOIN `{CT_TABLE}` c ON c.ct_id = r.ct_id
-            INNER JOIN `{ASSET_TABLE}` a ON a.asset_id = c.asset_id
-            INNER JOIN `{OPERATOR_TABLE}` o ON o.operator_id = r.operator_id
-            WHERE a.case_id = %s
-            ORDER BY r.date DESC, r.registration_id DESC
-        """
-        cursor.execute(query, (case_id,))
-        return cursor.fetchall()
-    except Exception as e:
-        print("Erro ao listar registrations do caso para modelo 3D:", e)
         return []
     finally:
         cursor.close()
@@ -181,7 +155,7 @@ def get_alignment_inputs(ct_id, scan_id):
         # O scan: o OBJ, o dia e a hora de início
         cursor.execute(
             f"""
-                SELECT s.link, a.date, s.scan_start_time
+                SELECT s.link, a.date, s.scan_start_time, s.link_filled
                 FROM `{SCAN_TABLE}` s
                 INNER JOIN `{ASSET_TABLE}` a ON a.asset_id = s.asset_id
                 WHERE s.scan_id = %s
@@ -191,7 +165,7 @@ def get_alignment_inputs(ct_id, scan_id):
         row = cursor.fetchone()
         if row is None:
             return None, "O scan escolhido já não existe."
-        scan_link, scan_date, scan_start = row
+        scan_link, scan_date, scan_start, scan_link_filled = row
 
         # Intervalo TC -> scan, em minutos (vazio se faltar alguma das horas).
         # O MySQL devolve a hora do scan como "tempo desde a meia-noite" (timedelta).
@@ -213,6 +187,8 @@ def get_alignment_inputs(ct_id, scan_id):
             "ct_series_id": ct_series_id,
             "series_uid": series_uid,
             "scan_obj": str(root / scan_link),
+            # Exportação preenchida (só para o Modelo 3D); os scans antigos só têm uma, a do link
+            "scan_obj_filled": str(root / scan_link_filled) if scan_link_filled else None,
             "interval_min": interval_min,
             "registration_dir": str(registration_dir),
             "skin_stl": str(registration_dir / nome_pele),
@@ -533,11 +509,199 @@ def _select_attempt(inputs, zona, tentativas, pontos_scan):
         conn.close()
 
 
+#Função que diz de que scan é um Modelo 3D, pelo caminho: ".../preenchido/..." = preenchido; o resto = simples
+# (incluindo os primeiros modelos, de antes de haver os dois, que eram todos do simples)
+def _model_kind(link):
+    return "preenchido" if "preenchido" in Path(link.replace("\\", "/")).parts else "simples"
+
+
+#Função que devolve a pasta dos Modelos 3D de um alinhamento: <caso>/Modelo3D/<nome da pasta do alinhamento>,
+# ao lado da Registration (o alinhamento está em <caso>/Registration/<data>_<run8>). Lá dentro: simples/ e preenchido/
+def _model_dir(run_dir):
+    run_dir = Path(run_dir)
+    return run_dir.parent.parent / "Modelo3D" / run_dir.name
+
+
+#Função que devolve os Modelos 3D de uma tentativa: {"simples": (model_3d_id, link), "preenchido": (...)}
+# (o mais recente de cada tipo)
+def _get_models_of_attempt(registration_id):
+    conn = get_connection()
+    if conn is None:
+        return {}
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            f"SELECT model_3d_id, link FROM `{MODEL_3D_TABLE}` WHERE registration_id = %s ORDER BY model_3d_id",
+            (registration_id,),
+        )
+        return {_model_kind(link): (model_3d_id, link) for model_3d_id, link in cursor.fetchall()}
+    except Exception as e:
+        print("Erro ao ler os Modelos 3D da tentativa:", e)
+        return {}
+    finally:
+        cursor.close()
+        conn.close()
+
+
+#Função que muda o caminho de um Modelo 3D na model_3d (quando os ficheiros se refazem noutro sítio).
+# Devolve None ou a mensagem de erro.
+def _update_model_link(model_3d_id, link):
+    conn = get_connection()
+    if conn is None:
+        return "Não foi possível ligar à base de dados."
+    cursor = conn.cursor()
+    try:
+        cursor.execute(f"UPDATE `{MODEL_3D_TABLE}` SET link = %s WHERE model_3d_id = %s", (link, model_3d_id))
+        conn.commit()
+        return None
+    except Exception as e:
+        conn.rollback()
+        print("Erro ao mudar o caminho do Modelo 3D:", e)
+        return "Erro ao mudar o caminho do Modelo 3D."
+    finally:
+        cursor.close()
+        conn.close()
+
+
+#Função que grava os Modelos 3D de uma tentativa: o scan com textura posto na posição da TC pela matriz.
+#  - simples: sempre (é o scan com que se alinhou, fica sempre certo)
+#  - preenchido: se o scan tiver essa exportação. O Artec pode exportá-la noutra posição (caso 2: 501 mm ao lado),
+#    por isso primeiro encaixa-se o preenchido no simples (encaixar_preenchido) e só se grava se encaixar bem.
+#    As contas ficam em modelo_3d_info.json, ao lado do OBJ.
+# Cada um vai para a sua pasta (Modelo3D/<alinhamento>/simples e .../preenchido) e tem a sua linha na model_3d.
+# existentes: os que já estão na BD. Se o ficheiro existir, não se mexe; se faltar, refaz-se na pasta de agora e
+# a linha passa a apontar para lá (sem linha nova, com registo no audit). Devolve (tipos gravados, avisos).
+def _make_models(run_dir, scan_simples, scan_preenchido, matriz, registration_id, operator_id, case_id,
+                 process_number, run8, existentes):
+    root = Path(get_project_root())
+    feitos, avisos = [], []
+
+    def ja_existe(tipo):
+        return tipo in existentes and (root / existentes[tipo][1]).exists()
+
+    def gravar(tipo, scan_obj, matriz_tipo):
+        caminho = exportar_scan_alinhado(
+            scan_obj, matriz_tipo, _model_dir(run_dir) / tipo, f"modelo_3d_{process_number}_{run8}_{tipo}.obj"
+        )
+        link = os.path.relpath(caminho, root).replace("\\", "/")
+        if tipo in existentes:
+            # Refazer (os ficheiros tinham desaparecido): grava-se no sítio de agora e a linha que já existe
+            # passa a apontar para lá (sem linha nova; o audit diz que foi refeito e onde estava)
+            model_3d_id, link_antigo = existentes[tipo]
+            erro = _update_model_link(model_3d_id, link)
+            if erro:
+                avisos.append(f"Modelo 3D ({tipo}) gravado mas o caminho na base de dados não mudou: {erro}")
+                return caminho
+            log_audit_event(get_current_user(), case_id,
+                            f"Modelo 3D ({tipo}) refeito (ficheiros em falta em {link_antigo}): {link}",
+                            model_3d_id=model_3d_id)
+        else:
+            ok, erro = insert_model_3d(registration_id, operator_id, date.today(), link, case_id)
+            if not ok:
+                avisos.append(f"Modelo 3D ({tipo}) não ficou na base de dados: {erro}")
+                return caminho
+        feitos.append(tipo)
+        return caminho
+
+    # 1) O simples
+    if not ja_existe("simples"):
+        try:
+            gravar("simples", scan_simples, matriz)
+        except Exception as e:
+            print("Erro ao gravar o Modelo 3D (simples):", e)
+            avisos.append(f"Modelo 3D (simples) não gravado: {e}")
+
+    # 2) O preenchido: encaixar no simples, conferir e só depois gravar
+    if scan_preenchido and not ja_existe("preenchido"):
+        try:
+            encaixe = encaixar_preenchido(scan_simples, scan_preenchido)
+            pasta_info = _model_dir(run_dir) / "preenchido"
+            if encaixe["aceite"]:
+                # Primeiro preenchido -> simples, depois simples -> TC
+                gravar("preenchido", scan_preenchido, np.asarray(matriz) @ encaixe["matriz"])
+            else:
+                avisos.append(
+                    f"Modelo 3D (preenchido) não gravado: o preenchido não encaixou no simples "
+                    f"(mediana {encaixe['mediana_mm']:.2f} mm, P95 {encaixe['p95_mm']:.2f} mm; "
+                    f"limites {encaixe['limites_mm']['mediana']} e {encaixe['limites_mm']['p95']} mm)."
+                )
+            pasta_info.mkdir(parents=True, exist_ok=True)
+            with open(pasta_info / "modelo_3d_info.json", "w", encoding="utf-8") as f:
+                json.dump({
+                    "scan_simples": os.path.relpath(scan_simples, root).replace("\\", "/"),
+                    "scan_preenchido": os.path.relpath(scan_preenchido, root).replace("\\", "/"),
+                    "matriz_simples_para_tc": np.asarray(matriz).tolist(),
+                    "encaixe_preenchido_para_simples": encaixe,
+                    "gravado": bool(encaixe["aceite"]),
+                }, f, ensure_ascii=False, indent=2, default=_para_json)
+        except Exception as e:
+            print("Erro ao gravar o Modelo 3D (preenchido):", e)
+            avisos.append(f"Modelo 3D (preenchido) não gravado: {e}")
+
+    return feitos, avisos
+
+
+#Função que grava os Modelos 3D que faltam à tentativa escolhida de um alinhamento já feito (botão do resumo):
+# os de alinhamentos de antes do Modelo 3D automático, o preenchido que ainda não havia, ou os que têm os
+# ficheiros em falta. Devolve (tipos gravados, avisos, None) ou (None, None, mensagem de erro).
+def create_model_for_run(registration_run_id, operator_id):
+    if not can(get_current_role(), "assets_editar"):
+        return None, None, "Não tens permissão para adicionar Modelos 3D."
+
+    conn = get_connection()
+    if conn is None:
+        return None, None, "Não foi possível ligar à base de dados."
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            f"""
+                SELECT rr.link, rr.run_uuid, r.registration_id, r.transform_matrix,
+                       s.link, s.link_filled, a.case_id, k.process_number
+                FROM `{REGISTRATION_RUN_TABLE}` rr
+                INNER JOIN `{REGISTRATION_TABLE}` r
+                        ON r.registration_run_id = rr.registration_run_id AND r.is_selected = 1
+                INNER JOIN `{SCAN_TABLE}` s ON s.scan_id = rr.scan_id
+                INNER JOIN `{ASSET_TABLE}` a ON a.asset_id = s.asset_id
+                INNER JOIN `{CASE_TABLE}` k ON k.case_id = a.case_id
+                WHERE rr.registration_run_id = %s
+                LIMIT 1
+            """,
+            (registration_run_id,),
+        )
+        row = cursor.fetchone()
+    except Exception as e:
+        print("Erro ao preparar o Modelo 3D:", e)
+        return None, None, "Erro ao preparar o Modelo 3D."
+    finally:
+        cursor.close()
+        conn.close()
+
+    if row is None:
+        return None, None, "Este alinhamento não tem tentativa escolhida."
+    run_link, run_uuid, registration_id, matriz, scan_link, scan_link_filled, case_id, process_number = row
+    if isinstance(matriz, (bytes, bytearray)):
+        matriz = matriz.decode("utf-8")
+    matriz = np.array(json.loads(matriz) if isinstance(matriz, str) else matriz)
+
+    root = Path(get_project_root())
+    try:
+        feitos, avisos = _make_models(
+            root / run_link, root / scan_link, root / scan_link_filled if scan_link_filled else None, matriz,
+            registration_id, operator_id, case_id, process_number, run_uuid[:8],
+            _get_models_of_attempt(registration_id),
+        )
+    except Exception as e:
+        print("Erro ao gravar os Modelos 3D:", e)
+        return None, None, f"Erro ao gravar os Modelos 3D: {e}"
+    return feitos, avisos, None
+
+
 #Função com o trabalho pesado de um alinhamento: pele e zona da TC, scan, as receitas uma a seguir
 # à outra e, no fim, a escolha da tentativa. Cada tentativa grava-se logo que acaba.
 # Devolve (True, None) ou (False, mensagem).
 def _run_recipes(inputs, receitas, operator_id, report, resumo):
-    total = len(receitas) + 4  # pele + zona + scan + uma por receita + escolha
+    total = len(receitas) + 5  # pele + zona + scan + uma por receita + escolha + Modelos 3D
 
     # 1) A pele da TC. A TC só se lê se faltar o STL da pele ou a zona (é a parte lenta)
     report(1, total, "A preparar a pele da TC…")
@@ -619,7 +783,7 @@ def _run_recipes(inputs, receitas, operator_id, report, resumo):
 
     # 5) A escolha. O consenso mede-se sobre o scan na posição original, com os vértices repetidos
     # juntos (como nas distâncias), para cada ponto contar uma vez
-    report(total, total, "A escolher a tentativa…")
+    report(total - 1, total, "A escolher a tentativa…")
     pontos_scan = None
     if zona_ok is not None:
         pontos_scan = trimesh.Trimesh(scan["vertices"], scan["faces"], process=True).vertices
@@ -633,6 +797,24 @@ def _run_recipes(inputs, receitas, operator_id, report, resumo):
     resumo["escolhida"] = escolha["escolhida"]
     resumo["razao"] = escolha["razao"]
     resumo["ha_consenso"] = escolha["ha_consenso"]
+
+    # 6) Os Modelos 3D (simples e, se houver, preenchido): o scan com textura posto na posição da TC pela
+    # escolhida (só se houver escolhida). Se falharem, o alinhamento fica na mesma (já está gravado):
+    # avisa-se e podem gerar-se depois no resumo
+    if escolha["escolhida"]:
+        report(total, total, "A gravar os Modelos 3D…")
+        escolhida = next(t for t in tentativas if t["receita"] == escolha["escolhida"])
+        try:
+            feitos, avisos = _make_models(
+                inputs["run_dir"], inputs["scan_obj"], inputs["scan_obj_filled"], escolhida["matriz"],
+                escolhida["registration_id"], operator_id, inputs["case_id"], inputs["process_number"],
+                inputs["run_uuid"][:8], {},
+            )
+        except Exception as e:
+            print("Erro ao gravar os Modelos 3D:", e)
+            feitos, avisos = [], [f"Erro ao gravar os Modelos 3D: {e}"]
+        resumo["modelos_3d"] = feitos
+        resumo["avisos_modelos_3d"] = avisos
 
     return True, None
 
@@ -749,7 +931,8 @@ def get_run_attempts(registration_run_id):
 
 
 #Função que devolve o resumo de um alinhamento para o perito: a escolha, a razão, se houve consenso,
-# os números da escolhida na zona e os avisos (da zona da TC e da tentativa escolhida).
+# os números da escolhida na zona, os avisos (da zona da TC e da tentativa escolhida) e os Modelos 3D
+# (simples e preenchido), com faltam_modelos = há algum por gravar (para o botão do resumo).
 # Devolve um dicionário, ou None se não conseguir ler.
 def get_run_summary(registration_run_id):
     conn = get_connection()
@@ -760,9 +943,10 @@ def get_run_summary(registration_run_id):
     try:
         cursor.execute(
             f"""
-                SELECT rr.selection_reason, rr.has_consensus, z.warnings
+                SELECT rr.selection_reason, rr.has_consensus, z.warnings, rr.link, s.link_filled
                 FROM `{REGISTRATION_RUN_TABLE}` rr
                 LEFT JOIN `{CT_ZONE_TABLE}` z ON z.ct_zone_id = rr.ct_zone_id
+                LEFT JOIN `{SCAN_TABLE}` s ON s.scan_id = rr.scan_id
                 WHERE rr.registration_run_id = %s
             """,
             (registration_run_id,),
@@ -770,11 +954,11 @@ def get_run_summary(registration_run_id):
         row = cursor.fetchone()
         if row is None:
             return None
-        razao, consenso, avisos_zona = row
+        razao, consenso, avisos_zona, run_link, scan_link_filled = row
 
         cursor.execute(
             f"""
-                SELECT r.recipe, r.warnings, m.median_mm, m.pct_le_2mm, m.pct_le_5mm
+                SELECT r.recipe, r.warnings, m.median_mm, m.pct_le_2mm, m.pct_le_5mm, r.registration_id
                 FROM `{REGISTRATION_TABLE}` r
                 LEFT JOIN `{REGISTRATION_METRIC_TABLE}` m
                        ON m.registration_id = r.registration_id AND m.zone = 'zona'
@@ -787,12 +971,37 @@ def get_run_summary(registration_run_id):
 
         avisos = avisos_zona.split("\n") if avisos_zona else []
         resumo = {"razao": razao, "consenso": consenso, "escolhida": None, "mediana_mm": None,
-                  "ate2_pct": None, "ate5_pct": None, "avisos": avisos}
+                  "ate2_pct": None, "ate5_pct": None, "avisos": avisos, "modelos_3d": [], "faltam_modelos": False}
         if escolhida is not None:
-            receita, avisos_tentativa, mediana, ate2, ate5 = escolhida
+            receita, avisos_tentativa, mediana, ate2, ate5, registration_id = escolhida
             resumo.update({"escolhida": receita, "mediana_mm": mediana, "ate2_pct": ate2, "ate5_pct": ate5})
             if avisos_tentativa:
                 resumo["avisos"] += avisos_tentativa.split("; ")
+
+            # Os Modelos 3D da escolhida: (tipo, link, o ficheiro existe?)
+            root = Path(get_project_root())
+            cursor.execute(
+                f"SELECT link FROM `{MODEL_3D_TABLE}` WHERE registration_id = %s ORDER BY model_3d_id",
+                (registration_id,),
+            )
+            por_tipo = {_model_kind(link): link for (link,) in cursor.fetchall()}
+            resumo["modelos_3d"] = [(tipo, link, (root / link).exists()) for tipo, link in sorted(por_tipo.items(),
+                                    key=lambda item: item[0] != "simples")]
+            existe = {tipo: ok for tipo, _, ok in resumo["modelos_3d"]}
+
+            # Falta algum? O simples sempre; o preenchido se o scan o tiver e ainda não se tiver tentado
+            # (se o encaixe já falhou, o modelo_3d_info.json diz gravado = false e não se volta a oferecer)
+            falta_preenchido = False
+            if scan_link_filled and not existe.get("preenchido"):
+                info = _model_dir(root / run_link) / "preenchido" / "modelo_3d_info.json" if run_link else None
+                ja_falhou = False
+                if info is not None and info.exists() and "preenchido" not in por_tipo:
+                    try:
+                        ja_falhou = not json.loads(info.read_text(encoding="utf-8")).get("gravado", True)
+                    except Exception:
+                        ja_falhou = False
+                falta_preenchido = not ja_falhou
+            resumo["faltam_modelos"] = not existe.get("simples") or falta_preenchido
         return resumo
     except Exception as e:
         print("Erro ao ler o resumo do alinhamento:", e)
