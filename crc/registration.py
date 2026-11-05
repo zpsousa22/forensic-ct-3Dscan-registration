@@ -290,9 +290,9 @@ def save_alignment_result(inputs, resultado, operator_id):
             cursor.execute(
                 f"""
                     INSERT INTO `{REGISTRATION_METRIC_TABLE}` (
-                        registration_id, zone, zone_version, points_pct,
+                        registration_id, zone, points_pct,
                         median_mm, rms_mm, p95_mm, max_mm, pct_le_2mm, pct_le_5mm
-                    ) VALUES (%s, 'scan_todo', NULL, %s, %s, %s, %s, %s, %s, %s)
+                    ) VALUES (%s, 'scan_todo', %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     registration_id, m["pontos_pct"], m["mediana_mm"], m["rms_mm"],
