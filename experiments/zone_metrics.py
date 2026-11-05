@@ -7,6 +7,8 @@ no scan todo e so nos pontos dentro da zona (acima da crista e entre os dois pla
 
 com --boxplot desenha tambem os diagramas de bigodes (corpo todo e zona, uma caixa por receita):
 bigodes p5-p95 (eixo cortado) e bigodes p0-p100 (minimo ao maximo, eixo inteiro).
+com --escolha mostra tambem como as regras dos passos 5-7 (pipeline/selection.py) escolheriam:
+quem passa ou chumba nas condicoes minimas e porque, a tabela dos deslocamentos, o consenso e a escolhida.
 
 a zona calcula-se uma vez (le a tc, ~3 min) e grava-se em zona_v1.json na pasta de saida;
 nas vezes seguintes le esse ficheiro.
@@ -15,7 +17,7 @@ e so teste: nao entra na app nem na bd. tudo o que grava fica em --pasta_saida (
 
 uso:
   python -m experiments.zone_metrics --ct <pasta da tc> --run <pasta do run em Registration>
-      --obj <scan simples .obj> --pele <pele_tc_....stl> --pasta_saida <assets\caso\experiments\zona> [--boxplot]
+      --obj <scan simples .obj> --pele <pele_tc_....stl> --pasta_saida <assets\caso\experiments\zona> [--boxplot] [--escolha]
 se o csv ou o png ja existirem, nao os grava outra vez (mas corre e imprime tudo).
 """
 import argparse
@@ -35,6 +37,7 @@ from pipeline.scan_io import ler_scan
 from pipeline.transforms import aplicar
 from pipeline.distances import distancia_a_superficie, resumo_distancias
 from pipeline.zone import calcular_zona, na_zona
+from pipeline.selection import escolher
 
 
 def obter_zona(ct, pasta_saida):
@@ -95,6 +98,32 @@ def desenhar_boxplot(distancias, caminho, run8, bigodes=(5, 95)):
     print(f"Gravado: {caminho}")
 
 
+def mostrar_escolha(r, tentativas):
+    """Imprime o caminho da escolha: condições mínimas, deslocamentos, consenso, escolhida e razão."""
+    print("\n=== Escolha (regras dos passos 5-7) ===")
+    print("\n1) Condições mínimas (na zona)")
+    for t in tentativas:
+        motivos = r["chumbadas"].get(t["receita"])
+        paragem = f" [ICP: {t['motivo_paragem']}]" if t.get("motivo_paragem") else ""
+        print(f"   {t['receita']:16s} " + (f"CHUMBA: {'; '.join(motivos)}" if motivos else "passa") + paragem)
+
+    validas = r["validas"]
+    if r["tabela"] is not None and len(validas) > 1:
+        print("\n2) Quanto o scan muda de sítio entre as que passaram (mm, RMS, na zona)")
+        print(" " * 19 + "".join(f"{v[:14]:>15s}" for v in validas))
+        for i, v in enumerate(validas):
+            print(f"   {v:16s}" + "".join(f"{'-':>15s}" if i == j else f"{r['tabela'][i, j]:15.2f}"
+                                          for j in range(len(validas))))
+
+    if validas:
+        print(f"\n3) Consenso: grupo {', '.join(r['grupo'])}")
+        print(f"   métodos finos diferentes: {', '.join(r['metodos'])} -> "
+              + ("HÁ consenso" if r["ha_consenso"] else "NÃO há consenso"))
+
+    print(f"\n4) Escolhida: {r['escolhida'] or 'nenhuma'}")
+    print(f"   Razão: \"{r['razao']}\"")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--ct", required=True)
@@ -103,6 +132,7 @@ def main():
     parser.add_argument("--pele", required=True, help="pele da TC (STL)")
     parser.add_argument("--pasta_saida", required=True)
     parser.add_argument("--boxplot", action="store_true", help="desenha também o diagrama de bigodes")
+    parser.add_argument("--escolha", action="store_true", help="mostra como as regras de escolha (passos 5-7) decidiriam")
     args = parser.parse_args()
 
     saida = Path(args.pasta_saida)
@@ -125,12 +155,16 @@ def main():
     pele = trimesh.load(args.pele, process=False)
     print(f"Scan e pele lidos em {time.time() - inicio:.0f} s")
 
-    linhas, distancias = [], []
+    linhas, distancias, tentativas = [], [], []
+    pontos_scan = trimesh.Trimesh(scan["vertices"], scan["faces"], process=True).vertices
+    # O scan na posição original, com os vértices repetidos juntos: é sobre ele que se mede o consenso.
     for caminho_json in sorted(run.glob("alinhamento_*.json")):
         resultado = json.loads(caminho_json.read_text(encoding="utf-8"))["resultado"]
         receita = resultado.get("receita", caminho_json.stem.replace("alinhamento_", ""))
         if resultado.get("status") != "sucesso":
             print(f"{receita}: {resultado.get('status')} - fica de fora")
+            tentativas.append({"receita": receita, "status": resultado.get("status"), "matriz": None,
+                               "motivo_paragem": None, "mediana_mm": None, "ate2_pct": None, "ate5_pct": None})
             continue
         inicio = time.time()
         matriz = np.array(resultado["matriz"], dtype=np.float64)
@@ -141,6 +175,10 @@ def main():
         todo, z = resumo(d), resumo(d[dentro])
         if args.boxplot:
             distancias.append((receita, d.astype(np.float32), d[dentro].astype(np.float32)))
+        motivo = resultado.get("detalhe", {}).get("info_fino", {}).get("motivo_paragem")
+        # Porque é que o ICP parou (erro_estabilizou, movimento_estabilizou ou maximo_de_iteracoes).
+        tentativas.append({"receita": receita, "status": "sucesso", "matriz": matriz, "motivo_paragem": motivo,
+                           "mediana_mm": z["mediana"], "ate2_pct": z["ate2"], "ate5_pct": z["ate5"]})
         linhas.append({"receita": receita, "pontos_zona_pct": 100 * dentro.mean(),
                        **{f"todo_{k}": v for k, v in todo.items()}, **{f"zona_{k}": v for k, v in z.items()}})
         print(f"{receita}: {time.time() - inicio:.0f} s")
@@ -167,6 +205,9 @@ def main():
             for l in linhas:
                 escritor.writerow({k: (f"{v:.3f}" if isinstance(v, float) else v) for k, v in l.items()})
         print(f"Gravado: {caminho_csv}")
+    if args.escolha:
+        mostrar_escolha(escolher(tentativas, pontos_scan, zona), tentativas)
+
     if args.boxplot:
         for caminho, bigodes in ((caminho_png, (5, 95)), (caminho_png_total, (0, 100))):
             if caminho.exists():
