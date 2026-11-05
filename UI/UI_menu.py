@@ -5,6 +5,7 @@ from UI.UI_users import show_users_page
 from UI.UI_theme import COLOR_SURFACE, COLOR_PRIMARY_LIGHT, COLOR_BORDER, COLOR_TEXT, COLOR_TEXT_MUTED, FONT_TITLE, FONT_SUBTITLE, FONT_BODY
 from UI.UI_cases import show_cases_page
 from UI.UI_audit import show_audit_page
+from UI.UI_stats import show_stats_page
 from crc.permissions import can
 
 
@@ -156,7 +157,7 @@ def run_menu(user):
                 "Consultar Estatísticas",
                 "Visualizar indicadores gerais e atividade recente do sistema.",
                 "Ver Estatísticas",
-                lambda: messagebox.showinfo("Estatísticas", "Funcionalidade em desenvolvimento."),
+                lambda: open_stats(),
             ),
         ]
 
@@ -188,6 +189,10 @@ def run_menu(user):
     def open_audit():
         clear_content()
         show_audit_page(content_frame)
+
+    def open_stats():
+        clear_content()
+        show_stats_page(content_frame)
 
     #Botões da NavBar
     nav_buttons = {}
