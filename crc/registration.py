@@ -684,7 +684,8 @@ def run_alignment_batch(ct_id, scan_id, operator_id, report):
 
 
 #Função que devolve os alinhamentos (um por clique) de um caso, para a tabela do separador Alinhamentos.
-# Cada linha: (registration_run_id, started_at, operador, status, n_recipes, n_success, receita escolhida, link)
+# Cada linha: (registration_run_id, started_at, operador, status, n_recipes, n_success, receita escolhida, link,
+#              has_consensus, selection_reason)
 def get_case_registration_runs(case_id):
     conn = get_connection()
     if conn is None:
@@ -698,7 +699,7 @@ def get_case_registration_runs(case_id):
                        (SELECT r.recipe FROM `{REGISTRATION_TABLE}` r
                         WHERE r.registration_run_id = rr.registration_run_id AND r.is_selected = 1
                         LIMIT 1),
-                       rr.link
+                       rr.link, rr.has_consensus, rr.selection_reason
                 FROM `{REGISTRATION_RUN_TABLE}` rr
                 INNER JOIN `{CT_TABLE}` c ON c.ct_id = rr.ct_id
                 INNER JOIN `{ASSET_TABLE}` a ON a.asset_id = c.asset_id
@@ -717,9 +718,9 @@ def get_case_registration_runs(case_id):
         conn.close()
 
 
-#Função que devolve as tentativas (uma por receita) de um alinhamento, com as métricas do scan todo.
-# Cada linha: (receita, estado, fitness grosseiro, fitness final, RMSE, xi, mediana, P95,
-#              % até 2 mm, % até 5 mm, duração, avisos, is_selected)
+#Função que devolve as tentativas (uma por receita) de um alinhamento, com as métricas da zona (tronco + cabeça).
+# Cada linha: (receita, estado, mediana, % até 2 mm, % até 5 mm, avisos, is_selected).
+# Nos alinhamentos de antes da zona as métricas vêm vazias. As do scan todo ficam na BD para a tese.
 def get_run_attempts(registration_run_id):
     conn = get_connection()
     if conn is None:
@@ -729,11 +730,10 @@ def get_run_attempts(registration_run_id):
     try:
         cursor.execute(
             f"""
-                SELECT r.recipe, r.status, r.fitness_coarse_pct, r.fitness_final_pct, r.rmse_mm, r.overlap_xi_pct,
-                       m.median_mm, m.p95_mm, m.pct_le_2mm, m.pct_le_5mm, r.duration_s, r.warnings, r.is_selected
+                SELECT r.recipe, r.status, m.median_mm, m.pct_le_2mm, m.pct_le_5mm, r.warnings, r.is_selected
                 FROM `{REGISTRATION_TABLE}` r
                 LEFT JOIN `{REGISTRATION_METRIC_TABLE}` m
-                       ON m.registration_id = r.registration_id AND m.zone = 'scan_todo'
+                       ON m.registration_id = r.registration_id AND m.zone = 'zona'
                 WHERE r.registration_run_id = %s
                 ORDER BY r.registration_id
             """,
@@ -743,6 +743,60 @@ def get_run_attempts(registration_run_id):
     except Exception as e:
         print("Erro ao listar as tentativas do alinhamento:", e)
         return []
+    finally:
+        cursor.close()
+        conn.close()
+
+
+#Função que devolve o resumo de um alinhamento para o perito: a escolha, a razão, se houve consenso,
+# os números da escolhida na zona e os avisos (da zona da TC e da tentativa escolhida).
+# Devolve um dicionário, ou None se não conseguir ler.
+def get_run_summary(registration_run_id):
+    conn = get_connection()
+    if conn is None:
+        return None
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            f"""
+                SELECT rr.selection_reason, rr.has_consensus, z.warnings
+                FROM `{REGISTRATION_RUN_TABLE}` rr
+                LEFT JOIN `{CT_ZONE_TABLE}` z ON z.ct_zone_id = rr.ct_zone_id
+                WHERE rr.registration_run_id = %s
+            """,
+            (registration_run_id,),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            return None
+        razao, consenso, avisos_zona = row
+
+        cursor.execute(
+            f"""
+                SELECT r.recipe, r.warnings, m.median_mm, m.pct_le_2mm, m.pct_le_5mm
+                FROM `{REGISTRATION_TABLE}` r
+                LEFT JOIN `{REGISTRATION_METRIC_TABLE}` m
+                       ON m.registration_id = r.registration_id AND m.zone = 'zona'
+                WHERE r.registration_run_id = %s AND r.is_selected = 1
+                LIMIT 1
+            """,
+            (registration_run_id,),
+        )
+        escolhida = cursor.fetchone()
+
+        avisos = avisos_zona.split("\n") if avisos_zona else []
+        resumo = {"razao": razao, "consenso": consenso, "escolhida": None, "mediana_mm": None,
+                  "ate2_pct": None, "ate5_pct": None, "avisos": avisos}
+        if escolhida is not None:
+            receita, avisos_tentativa, mediana, ate2, ate5 = escolhida
+            resumo.update({"escolhida": receita, "mediana_mm": mediana, "ate2_pct": ate2, "ate5_pct": ate5})
+            if avisos_tentativa:
+                resumo["avisos"] += avisos_tentativa.split("; ")
+        return resumo
+    except Exception as e:
+        print("Erro ao ler o resumo do alinhamento:", e)
+        return None
     finally:
         cursor.close()
         conn.close()

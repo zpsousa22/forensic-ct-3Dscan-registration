@@ -322,6 +322,10 @@ class CaseDetailedView:
             table.heading(key, text=text)
             table.column(key, width=width, minwidth=width if stretch else 20, anchor=anchor, stretch=stretch)
         table.tag_configure("interrompido", foreground="#b91c1c")
+        # Cor pela escolha automática: verde com consenso, laranja sem consenso, vermelho sem escolha
+        table.tag_configure("consenso", foreground="#1a7f37")
+        table.tag_configure("sem_consenso", foreground="#b45309")
+        table.tag_configure("sem_escolha", foreground="#b91c1c")
 
         table.pack(fill="both", expand=True)
         table.bind("<Double-1>", self._on_registration_double_click)
@@ -374,12 +378,24 @@ class CaseDetailedView:
             table.insert("", tk.END, values=("-", "-", "Sem registos nesta fase", "", ""))
             return
 
-        for run_id, started_at, operator_name, status, n_recipes, n_success, selected, link in runs:
+        for (run_id, started_at, operator_name, status, n_recipes, n_success, selected, link,
+             has_consensus, selection_reason) in runs:
             if status == "concluido":
                 attempts = f"{n_success or 0} de {n_recipes or 0} com sucesso"
             else:
                 # "a_correr" só fica assim se a app fechou a meio: para quem vê, foi interrompido
                 attempts = f"interrompido · {n_success or 0} de {n_recipes or 0} com sucesso"
+
+            # A escolha: sem razão gravada = alinhamento de antes da escolha automática ("—", sem cor)
+            if status != "concluido":
+                tags = ("interrompido",)
+            elif selected:
+                tags = ("consenso",) if has_consensus else ("sem_consenso",)
+            elif selection_reason:
+                tags = ("sem_escolha",)
+                selected = "nenhuma"
+            else:
+                tags = ()
             table.insert(
                 "",
                 tk.END,
@@ -391,7 +407,7 @@ class CaseDetailedView:
                     selected or "—",
                     link or "",
                 ),
-                tags=() if status == "concluido" else ("interrompido",),
+                tags=tags,
             )
 
     def _load_model_rows(self):
@@ -430,13 +446,13 @@ class CaseDetailedView:
             return
         open_folder_external(self.registration_table.item(selected[0], "values")[4])
 
-    #Alinhamentos: duplo clique numa linha abre as tentativas desse alinhamento
+    #Alinhamentos: duplo clique numa linha abre o resumo desse alinhamento (escolhida, razão, avisos)
     def _on_registration_double_click(self, event):
         linha = self.registration_table.identify_row(event.y)
         if not linha.isdigit():  # a linha "Sem registos" não tem alinhamento
             return
         data = self.registration_table.item(linha, "values")[0]
-        open_registration_attempts_popup(self.frame, int(linha), f"Tentativas do alinhamento de {data}")
+        open_registration_attempts_popup(self.frame, int(linha), f"Alinhamento de {data}")
 
     def _view_selected_model(self):
         self._view_selected_row(self.model_table)

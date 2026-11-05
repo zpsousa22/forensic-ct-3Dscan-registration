@@ -8,7 +8,7 @@ import threading
 from crc.operator import insert_operator, get_all_users_basic, get_all_operators, get_or_create_operator_for_user
 from crc.add_asset import copy_image_to_assets, copy_folder_to_assets,copy_scan_to_assets, remove_copied_asset
 from crc.protocol_checks import validate_answers, label_for, REJECTION_CHECKS
-from crc.registration import get_case_registrations_for_model, insert_model_3d, get_available_ct_for_registration, get_available_scan_for_registration, run_alignment_batch, get_run_attempts, get_last_registration_run
+from crc.registration import get_case_registrations_for_model, insert_model_3d, get_available_ct_for_registration, get_available_scan_for_registration, run_alignment_batch, get_run_attempts, get_run_summary, get_last_registration_run
 from crc.users import change_own_password
 from crc.cases import get_all_cases
 from crc.case_detailed import insert_asset_with_media, get_exam_protocol, validate_scan_times
@@ -633,14 +633,84 @@ def open_registration_popup(parent, case_id, process_number, session_user_id, on
     alinhar_button = ttk.Button(dialog, text="Alinhar", command=alinhar_click)
     alinhar_button.grid(row=4, column=0, columnspan=2, pady=(6, 8))
 
-#Pop-up só de leitura com as tentativas (uma por receita) de um alinhamento, lado a lado com as métricas
-# do scan todo. As falhas ficam a vermelho; a escolhida (quando houver escolha automática) fica a verde.
+# Números com vírgula e as casas certas; "—" quando não há valor (ex.: tentativa que falhou)
+def _numero(valor, casas):
+    return "—" if valor is None else f"{float(valor):.{casas}f}".replace(".", ",")
+
+
+#Pop-up do resumo de um alinhamento, para o perito: a tentativa escolhida, porquê, os números dela na zona
+# (tronco + cabeça) e os avisos. O botão "Ver as N tentativas" abre a tabela de todas.
 def open_registration_attempts_popup(parent, registration_run_id, title):
-    attempts = get_run_attempts(registration_run_id)
-    if not attempts:
-        messagebox.showwarning("Tentativas", "Este alinhamento não tem tentativas gravadas.", parent=parent)
+    resumo = get_run_summary(registration_run_id)
+    if resumo is None:
+        messagebox.showwarning("Alinhamento", "Não foi possível ler este alinhamento.", parent=parent)
         return
 
+    dialog = tk.Toplevel(parent)
+    dialog.title(title)
+    dialog.resizable(False, False)
+    dialog.transient(parent)
+    dialog.grab_set()
+
+    frame = ttk.Frame(dialog, padding=14)
+    frame.pack(fill="both", expand=True)
+    negrito = (FONT_BODY[0], FONT_BODY[1], "bold")
+    largura = 560  # largura do texto, em píxeis, antes de passar à linha seguinte
+
+    def linha(rotulo, texto, row, cor=None, fonte=None):
+        ttk.Label(frame, text=rotulo, font=negrito).grid(row=row, column=0, sticky="nw", padx=(0, 10), pady=3)
+        ttk.Label(frame, text=texto, foreground=cor or "black", font=fonte or FONT_BODY, wraplength=largura,
+                  justify="left", anchor="w").grid(row=row, column=1, sticky="w", pady=3)
+        # ttk.Label (e nao tk.Label): fica com o fundo da janela, sem a caixa cinzenta por tras do texto
+
+    # 1) A escolhida (ou que não houve escolha)
+    if resumo["escolhida"]:
+        cor = "#1a7f37" if resumo["consenso"] else "#b45309"
+        linha("Escolhida:", resumo["escolhida"], 0, cor=cor, fonte=negrito)
+    elif resumo["razao"]:
+        linha("Escolhida:", "nenhuma", 0, cor="#b91c1c", fonte=negrito)
+    else:
+        linha("Escolhida:", "—  (alinhamento anterior à escolha automática)", 0)
+
+    # 2) Porquê
+    if resumo["razao"]:
+        linha("Porquê:", resumo["razao"], 1, cor=None if resumo["escolhida"] else "#b91c1c")
+
+    # 3) Os números da escolhida na zona
+    if resumo["escolhida"] and resumo["mediana_mm"] is not None:
+        linha(
+            "Na zona (tronco + cabeça):",
+            f"mediana {_numero(resumo['mediana_mm'], 2)} mm  ·  ≤ 2 mm {_numero(resumo['ate2_pct'], 1)} %  ·  "
+            f"≤ 5 mm {_numero(resumo['ate5_pct'], 1)} %",
+            2,
+        )
+
+    # 4) Avisos: sem consenso primeiro (a laranja), depois os da zona e os da escolhida
+    avisos = list(resumo["avisos"])
+    row = 3
+    if resumo["escolhida"] and not resumo["consenso"]:
+        linha("Avisos:", "• As tentativas não concordaram entre si: confirmar o alinhamento.", row, cor="#b45309")
+        row += 1
+    for i, aviso in enumerate(avisos):
+        linha("Avisos:" if row == 3 and i == 0 else "", f"• {aviso}", row)
+        row += 1
+
+    # 5) Botões
+    botoes = ttk.Frame(frame)
+    botoes.grid(row=row, column=0, columnspan=2, pady=(12, 0))
+    attempts = get_run_attempts(registration_run_id)
+    if attempts:
+        ttk.Button(
+            botoes, text=f"Ver as {len(attempts)} tentativas",
+            command=lambda: _open_attempts_table(dialog, attempts, f"{title} · tentativas"),
+        ).pack(side="left", padx=6)
+    ttk.Button(botoes, text="Fechar", command=dialog.destroy).pack(side="left", padx=6)
+    dialog.bind("<Escape>", lambda _e: dialog.destroy())
+
+
+#Pop-up só de leitura com todas as tentativas (uma por receita) de um alinhamento e as métricas na zona.
+# As falhas ficam a vermelho e a escolhida a verde.
+def _open_attempts_table(parent, attempts, title):
     dialog = tk.Toplevel(parent)
     dialog.title(title)
     dialog.transient(parent)
@@ -650,15 +720,9 @@ def open_registration_attempts_popup(parent, registration_run_id, title):
     columns = (
         ("recipe", "Receita", 115, "w"),
         ("status", "Estado", 70, "center"),
-        ("fit_coarse", "Fitness grosseiro (%)", 140, "e"),
-        ("fit_final", "Fitness final (%)", 120, "e"),
-        ("rmse", "RMSE (mm)", 85, "e"),
-        ("xi", "ξ (%)", 60, "e"),
-        ("median", "Mediana (mm)", 105, "e"),
-        ("p95", "P95 (mm)", 80, "e"),
-        ("le2", "≤ 2 mm (%)", 90, "e"),
-        ("le5", "≤ 5 mm (%)", 90, "e"),
-        ("duration", "Duração (s)", 90, "e"),
+        ("median", "Mediana na zona (mm)", 170, "e"),
+        ("le2", "≤ 2 mm na zona (%)", 135, "e"),
+        ("le5", "≤ 5 mm na zona (%)", 135, "e"),
         ("warnings", "Avisos", 380, "w"),
     )
 
@@ -680,20 +744,11 @@ def open_registration_attempts_popup(parent, registration_run_id, title):
     table.tag_configure("falha", foreground="#b91c1c")
     table.tag_configure("escolhida", foreground="#1a7f37")
 
-    # Números com vírgula e as casas certas; "—" quando não há valor (ex.: tentativa que falhou)
-    def numero(valor, casas):
-        return "—" if valor is None else f"{float(valor):.{casas}f}".replace(".", ",")
-
-    for (recipe, status, fit_coarse, fit_final, rmse, xi, median, p95,
-         le2, le5, duration, warnings, is_selected) in attempts:
+    for recipe, status, median, le2, le5, warnings, is_selected in attempts:
         tags = ("falha",) if status == "falha" else ("escolhida",) if is_selected else ()
         table.insert(
             "", tk.END,
-            values=(
-                recipe, status, numero(fit_coarse, 2), numero(fit_final, 2), numero(rmse, 3), numero(xi, 2),
-                numero(median, 2), numero(p95, 1), numero(le2, 1), numero(le5, 1), numero(duration, 1),
-                warnings or "",
-            ),
+            values=(recipe, status, _numero(median, 2), _numero(le2, 1), _numero(le5, 1), warnings or ""),
             tags=tags,
         )
     table.pack(fill="both", expand=True)
