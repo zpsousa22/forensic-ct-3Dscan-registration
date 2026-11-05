@@ -310,42 +310,87 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
                 return
 
         exam_date = f"{year_var.get()}-{month_var.get()}-{day_var.get()}"
-
-        # Cópia para assets/ — a TC pode demorar minutos e a janela fica parada até acabar
-        source_var().set("A copiar... não feches a janela")
-        dialog.config(cursor="watch")
-        dialog.update_idletasks()
         folder_name = type_var.get()  # "CT" ou "Scan" — mesmo nome da subpasta
-        link_filled = None
-        if media_type == "ct":
-            ok, message, link = copy_folder_to_assets(source_path, case_id, process_number, folder_name)
-        else:
-            ok, message, link, link_filled = copy_scan_to_assets(
-                source_path, selected_filled["value"], case_id, process_number, folder_name
-            )
-        dialog.config(cursor="")
-        if not ok:
-            source_var().set(selected_source["label"])
-            messagebox.showerror("Adicionar Imagem/Exame", message)
-            return
 
-        ok, error_message = insert_asset_with_media(
-            case_id, operator_id, exam_date, link, media_type, answers, scan_times=scan_times,
-            link_filled=link_filled,
-        )
-        if not ok:
-            # A BD não gravou: apaga a cópia para não ficar lixo em assets/
-            # Na TC o link é a pasta; no scan o link é o OBJ dentro da subpasta unfilled/,
-            # por isso apaga-se a pasta de cima (com as duas subpastas)
-            remove_copied_asset(link if media_type == "ct" else os.path.dirname(os.path.dirname(link)))
-            source_var().set(selected_source["label"])
-            messagebox.showerror("Adicionar Imagem/Exame", error_message)
-            return
+        # Na thread: a cópia para assets/ (a TC são milhares de ficheiros, minutos) e a gravação na BD
+        # (na TC lê também os cabeçalhos das séries). A thread nunca mexe na janela: deixa o resultado
+        # numa caixa (queue) e a janela vai lá buscá-lo, como no "Alinhar"
+        caixa = queue.Queue()
 
+        def trabalhador():
+            try:
+                link_filled = None
+                if media_type == "ct":
+                    ok, message, link = copy_folder_to_assets(source_path, case_id, process_number, folder_name)
+                else:
+                    ok, message, link, link_filled = copy_scan_to_assets(
+                        source_path, selected_filled["value"], case_id, process_number, folder_name
+                    )
+                if not ok:
+                    caixa.put((False, message))
+                    return
+                ok, error_message = insert_asset_with_media(
+                    case_id, operator_id, exam_date, link, media_type, answers, scan_times=scan_times,
+                    link_filled=link_filled,
+                )
+                if not ok:
+                    # A BD não gravou: apaga a cópia para não ficar lixo em assets/
+                    # Na TC o link é a pasta; no scan o link é o OBJ dentro da subpasta unfilled/,
+                    # por isso apaga-se a pasta de cima (com as duas subpastas)
+                    remove_copied_asset(link if media_type == "ct" else os.path.dirname(os.path.dirname(link)))
+                    caixa.put((False, error_message))
+                    return
+                caixa.put((True, None))
+            except Exception as e:
+                print("Erro inesperado ao gravar o exame:", e)
+                caixa.put((False, f"Erro inesperado: {e}"))
+
+        def ver_caixa():
+            try:
+                ok, mensagem = caixa.get_nowait()
+            except queue.Empty:
+                dialog.after(300, ver_caixa)
+                return
+            a_gravar["valor"] = False
+            progresso.stop()
+            progresso.grid_remove()
+            dialog.config(cursor="")
+            if not ok:
+                guardar_button.configure(state="normal")
+                source_var().set(selected_source["label"])
+                messagebox.showerror("Adicionar Imagem/Exame", mensagem, parent=dialog)
+                return
+            dialog.destroy()
+            on_saved()
+
+        # Bloqueia o Guardar, mostra que está a trabalhar e arranca a thread
+        a_gravar["valor"] = True
+        guardar_button.configure(state="disabled")
+        source_var().set("A copiar e a gravar... (a TC pode demorar alguns minutos)")
+        dialog.config(cursor="watch")
+        progresso.grid()
+        progresso.start(15)
+        threading.Thread(target=trabalhador, daemon=True).start()
+        ver_caixa()
+
+    # Barra "a trabalhar" (não sabe quanto falta: anda de um lado para o outro); só aparece ao gravar
+    progresso = ttk.Progressbar(dialog, mode="indeterminate", length=300)
+    progresso.grid(row=9, column=0, columnspan=2, padx=8, pady=(0, 8))
+    progresso.grid_remove()
+
+    guardar_button = ttk.Button(dialog, text="Guardar", command=save)
+    guardar_button.grid(row=8, column=0, columnspan=2, pady=(10, 8))
+
+    # Enquanto copia e grava, a janela não fecha (a thread ainda está a trabalhar)
+    a_gravar = {"valor": False}
+
+    def ao_fechar():
+        if a_gravar["valor"]:
+            messagebox.showwarning("Adicionar Imagem/Exame", "Ainda está a copiar e a gravar. Espera que acabe.",
+                                   parent=dialog)
+            return
         dialog.destroy()
-        on_saved()
-
-    ttk.Button(dialog, text="Guardar", command=save).grid(row=8, column=0, columnspan=2, pady=(10, 8))
+    dialog.protocol("WM_DELETE_WINDOW", ao_fechar)
 
 #Pop-up só de leitura com as respostas do protocolo de um exame (CT ou Scan)
 def open_protocol_view_popup(parent, asset_id, media_type):
