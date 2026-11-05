@@ -525,7 +525,8 @@ def calcular_zona(volume):
         "meio_x_mm": meio_x,
         "z_pes_mm": crista["z_pes_mm"],
         "z_cabeca_mm": crista["z_cabeca_mm"],
-        "avisos": crista["avisos"] + acromio["avisos"],
+        "avisos": crista["avisos"] + acromio["avisos"] + avisos_metal(encontrar_metal(sem_mesa, tabela)),
+        # Metal na bacia ou nos ombros: só aviso (a zona não muda), para se confirmar a crista e o acrómio.
     }
     zona["completa"] = None not in (zona["z_crista_mm"], zona["x_direita_mm"], zona["x_esquerda_mm"])
     if not zona["completa"]:

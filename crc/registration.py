@@ -7,12 +7,16 @@ from crc.permissions import can
 from crc.add_asset import get_assets_dir, get_project_root
 from pipeline.align import pele_da_tc, alinhar
 from pipeline.pipelines import RECEITAS, PIPELINE_VERSION
-from pipeline.ct_io import listar_series
+from pipeline.ct_io import listar_series, ler_volume
 from pipeline.scan_io import ler_scan
+from pipeline.zone import calcular_zona
+from pipeline.selection import escolher
 from uuid import uuid4
 from config import get_connection
-from crc.utils import ASSET_TABLE, CT_TABLE, SCAN_TABLE, REGISTRATION_TABLE, MODEL_3D_TABLE, OPERATOR_TABLE, CASE_TABLE, CT_SERIES_TABLE, REGISTRATION_METRIC_TABLE, REGISTRATION_RUN_TABLE
+from crc.utils import ASSET_TABLE, CT_TABLE, SCAN_TABLE, REGISTRATION_TABLE, MODEL_3D_TABLE, OPERATOR_TABLE, CASE_TABLE, CT_SERIES_TABLE, REGISTRATION_METRIC_TABLE, REGISTRATION_RUN_TABLE, CT_ZONE_TABLE
 import json
+import numpy as np
+import trimesh
 from datetime import date, datetime
 from pathlib import Path
 
@@ -284,21 +288,24 @@ def save_alignment_result(inputs, resultado, operator_id):
         )
         registration_id = cursor.lastrowid
 
-        # A avaliação no scan todo (a da zona entra quando os planos estiverem decididos)
+        # As avaliações: scan todo e, se houver zona completa, só a zona (tronco + cabeça)
         if sucesso:
-            m = resultado["scan_todo"]
-            cursor.execute(
-                f"""
-                    INSERT INTO `{REGISTRATION_METRIC_TABLE}` (
-                        registration_id, zone, points_pct,
-                        median_mm, rms_mm, p95_mm, max_mm, pct_le_2mm, pct_le_5mm
-                    ) VALUES (%s, 'scan_todo', %s, %s, %s, %s, %s, %s, %s)
-                """,
-                (
-                    registration_id, m["pontos_pct"], m["mediana_mm"], m["rms_mm"],
-                    m["p95_mm"], m["max_mm"], m["ate_2mm_pct"], m["ate_5mm_pct"],
-                ),
-            )
+            avaliacoes = [("scan_todo", resultado["scan_todo"])]
+            if resultado.get("zona"):
+                avaliacoes.append(("zona", resultado["zona"]))
+            for zona_nome, m in avaliacoes:
+                cursor.execute(
+                    f"""
+                        INSERT INTO `{REGISTRATION_METRIC_TABLE}` (
+                            registration_id, zone, points_pct,
+                            median_mm, rms_mm, p95_mm, max_mm, pct_le_2mm, pct_le_5mm
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        registration_id, zona_nome, m["pontos_pct"], m["mediana_mm"], m["rms_mm"],
+                        m["p95_mm"], m["max_mm"], m["ate_2mm_pct"], m["ate_5mm_pct"],
+                    ),
+                )
 
         conn.commit()
         return True, None, registration_id
@@ -373,39 +380,213 @@ def _finish_registration_run(registration_run_id, estado, duracao_s, tentativas)
         conn.close()
 
 
-#Função com o trabalho pesado de um alinhamento: pele da TC, scan e as receitas, uma a seguir à outra.
-# Cada tentativa grava-se logo que acaba. Devolve (True, None) ou (False, mensagem).
-def _run_recipes(inputs, receitas, operator_id, report, resumo):
-    total = len(receitas) + 2  # pele + scan + uma por receita
+#Função que devolve a zona (tronco + cabeça) já calculada para esta série da TC: (ct_zone_id, zona) ou (None, None).
+# A zona vem no mesmo formato do pipeline/zone.py (calcular_zona), para se usar diretamente no alinhamento.
+def get_ct_zone(ct_series_id):
+    conn = get_connection()
+    if conn is None:
+        return None, None
 
-    # 1) A pele da TC. As séries só se leem se o STL ainda não existir (é a parte lenta)
-    report(1, total, "A preparar a pele da TC…")
+    cursor = conn.cursor()
     try:
-        ficheiros = None
-        if not Path(inputs["skin_stl"]).exists():
+        cursor.execute(
+            f"""
+                SELECT ct_zone_id, complete, crest_z_mm, right_x_mm, left_x_mm, right_method, left_method,
+                       midline_x_mm, feet_z_mm, head_z_mm, warnings
+                FROM `{CT_ZONE_TABLE}`
+                WHERE ct_series_id = %s
+            """,
+            (ct_series_id,),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            return None, None
+
+        def num(valor):
+            return None if valor is None else float(valor)  # o MySQL devolve decimais (Decimal)
+
+        ct_zone_id, completa, crista, direita, esquerda, met_dir, met_esq, meio, pes, cabeca, avisos = row
+        return ct_zone_id, {
+            "completa": bool(completa),
+            "z_crista_mm": num(crista),
+            "x_direita_mm": num(direita),
+            "x_esquerda_mm": num(esquerda),
+            "metodo_direita": met_dir,
+            "metodo_esquerda": met_esq,
+            "meio_x_mm": num(meio),
+            "z_pes_mm": num(pes),
+            "z_cabeca_mm": num(cabeca),
+            "avisos": avisos.split("\n") if avisos else [],
+        }
+    except Exception as e:
+        print("Erro ao ler a zona da TC:", e)
+        return None, None
+    finally:
+        cursor.close()
+        conn.close()
+
+
+# O zone.py descreve o método de cada plano por extenso; na BD fica só o nome curto
+METODOS_PLANO = {"clavícula": "clavicula", "acrómio pela omoplata (A2)": "omoplata"}
+
+
+#Função que grava a zona calculada de uma série da TC na ct_zone (uma vez por série).
+# Devolve (ct_zone_id, None) ou (None, mensagem).
+def save_ct_zone(ct_series_id, zona):
+    conn = get_connection()
+    if conn is None:
+        return None, "Não foi possível ligar à base de dados."
+
+    cursor = conn.cursor()
+    try:
+        def num(valor):
+            return None if valor is None else round(float(valor), 1)
+
+        cursor.execute(
+            f"""
+                INSERT INTO `{CT_ZONE_TABLE}` (
+                    ct_series_id, complete, crest_z_mm, right_x_mm, left_x_mm, right_method, left_method,
+                    midline_x_mm, feet_z_mm, head_z_mm, warnings, computed_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                ct_series_id, int(zona["completa"]),
+                num(zona["z_crista_mm"]), num(zona["x_direita_mm"]), num(zona["x_esquerda_mm"]),
+                METODOS_PLANO.get(zona["metodo_direita"]), METODOS_PLANO.get(zona["metodo_esquerda"]),
+                num(zona["meio_x_mm"]), num(zona["z_pes_mm"]), num(zona["z_cabeca_mm"]),
+                "\n".join(zona["avisos"]) or None, datetime.now().replace(microsecond=0),
+            ),
+        )
+        conn.commit()
+        return cursor.lastrowid, None
+    except Exception as e:
+        conn.rollback()
+        print("Erro ao gravar a zona da TC:", e)
+        return None, "Erro ao gravar a zona da TC na base de dados."
+    finally:
+        cursor.close()
+        conn.close()
+
+
+#Função que diz, em texto, o que faltou numa zona incompleta (para a razão de não haver escolha)
+def _o_que_falta(zona):
+    faltas = []
+    if zona["z_crista_mm"] is None:
+        faltas.append("crista ilíaca não encontrada")
+    if zona["x_direita_mm"] is None:
+        faltas.append("plano do braço direito não encontrado")
+    if zona["x_esquerda_mm"] is None:
+        faltas.append("plano do braço esquerdo não encontrado")
+    return ", ".join(faltas)
+
+
+#Função que escolhe a tentativa do alinhamento (regras do pipeline/selection.py) e grava a escolha:
+# is_selected na tentativa escolhida; razão, consenso e zona usada na registration_run.
+# tentativas: as do alinhamento, com a matriz e as métricas da zona. Devolve (escolha, None) ou (None, mensagem).
+def _select_attempt(inputs, zona, tentativas, pontos_scan):
+    if zona is None:
+        escolha = {"escolhida": None, "ha_consenso": None,
+                   "razao": "Zona não calculada (erro ao procurar o osso na TC): sem escolha automática."}
+    elif not zona["completa"]:
+        escolha = {"escolhida": None, "ha_consenso": None,
+                   "razao": f"Zona incompleta ({_o_que_falta(zona)}): sem escolha automática."}
+    else:
+        escolha = escolher(tentativas, pontos_scan, zona)
+        if not escolha["validas"]:
+            escolha["ha_consenso"] = None  # nenhuma válida: nem há nem deixa de haver consenso
+
+    por_receita = {t["receita"]: t["registration_id"] for t in tentativas}
+    registration_id = por_receita.get(escolha["escolhida"])
+    tem_consenso = None if escolha["ha_consenso"] is None else int(escolha["ha_consenso"])
+
+    conn = get_connection()
+    if conn is None:
+        return None, "Não foi possível ligar à base de dados para gravar a escolha."
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            f"UPDATE `{REGISTRATION_TABLE}` SET is_selected = 0 WHERE registration_run_id = %s",
+            (inputs["registration_run_id"],),
+        )
+        if registration_id is not None:
+            cursor.execute(
+                f"UPDATE `{REGISTRATION_TABLE}` SET is_selected = 1 WHERE registration_id = %s",
+                (registration_id,),
+            )
+        cursor.execute(
+            f"""
+                UPDATE `{REGISTRATION_RUN_TABLE}`
+                SET selection_reason = %s, has_consensus = %s, ct_zone_id = %s
+                WHERE registration_run_id = %s
+            """,
+            (escolha["razao"][:255], tem_consenso, inputs.get("ct_zone_id"), inputs["registration_run_id"]),
+        )
+        conn.commit()
+        return escolha, None
+    except Exception as e:
+        conn.rollback()
+        print("Erro ao gravar a escolha:", e)
+        return None, "Erro ao gravar a tentativa escolhida."
+    finally:
+        cursor.close()
+        conn.close()
+
+
+#Função com o trabalho pesado de um alinhamento: pele e zona da TC, scan, as receitas uma a seguir
+# à outra e, no fim, a escolha da tentativa. Cada tentativa grava-se logo que acaba.
+# Devolve (True, None) ou (False, mensagem).
+def _run_recipes(inputs, receitas, operator_id, report, resumo):
+    total = len(receitas) + 4  # pele + zona + scan + uma por receita + escolha
+
+    # 1) A pele da TC. A TC só se lê se faltar o STL da pele ou a zona (é a parte lenta)
+    report(1, total, "A preparar a pele da TC…")
+    ct_zone_id, zona = get_ct_zone(inputs["ct_series_id"])
+    volume = None
+    try:
+        if not Path(inputs["skin_stl"]).exists() or zona is None:
             series = listar_series(inputs["ct_folder"])
             if inputs["series_uid"] not in series:
                 return False, "A série de superfície não está na pasta da TC."
-            ficheiros = series[inputs["series_uid"]]["ficheiros"]
-        malha_tc = pele_da_tc(ficheiros, inputs["skin_stl"])
+            volume = ler_volume(series[inputs["series_uid"]]["ficheiros"])
+        malha_tc = pele_da_tc(None, inputs["skin_stl"], volume=volume)
     except Exception as e:
         print("Erro ao preparar a pele da TC:", e)
         return False, f"Erro ao preparar a pele da TC: {e}"
 
-    # 2) O scan (OBJ + MTL + PNG verificados)
-    report(2, total, "A ler o scan…")
+    # 2) A zona (tronco + cabeça), calculada uma vez por série a partir do osso da TC e guardada na ct_zone.
+    # Se o cálculo der erro, o alinhamento segue (scan todo) mas sem escolha automática
+    report(2, total, "A preparar a zona de avaliação…")
+    if zona is None:
+        try:
+            zona = calcular_zona(volume)
+        except Exception as e:
+            print("Erro ao calcular a zona:", e)
+            zona = None
+        if zona is not None:
+            ct_zone_id, erro = save_ct_zone(inputs["ct_series_id"], zona)
+            if erro:
+                return False, erro
+    del volume  # o volume ocupa muita memória e já não é preciso
+    inputs["ct_zone_id"] = ct_zone_id
+    zona_ok = zona if zona is not None and zona["completa"] else None
+    resumo["avisos_zona"] = zona["avisos"] if zona is not None else ["Zona não calculada."]
+
+    # 3) O scan (OBJ + MTL + PNG verificados)
+    report(3, total, "A ler o scan…")
     try:
         scan = ler_scan(inputs["scan_obj"])
     except Exception as e:
         print("Erro ao ler o scan:", e)
         return False, f"Erro ao ler o scan: {e}"
 
-    # 3) As receitas. Uma "falha" conhecida (ex.: o grosseiro não encaixou) grava-se como falha
+    # 4) As receitas. Uma "falha" conhecida (ex.: o grosseiro não encaixou) grava-se como falha
     # e segue; só um erro inesperado ou a BD a falhar param tudo
+    tentativas = []  # para a escolha: matriz e métricas da zona de cada tentativa
     for i, receita in enumerate(receitas, start=1):
-        report(2 + i, total, f"Receita {i} de {len(receitas)} · {receita}")
+        report(3 + i, total, f"Receita {i} de {len(receitas)} · {receita}")
         try:
-            resultado = alinhar(receita, malha_tc, scan)
+            resultado = alinhar(receita, malha_tc, scan, zona_ok)
         except Exception as e:
             print(f"Erro inesperado na receita {receita}:", e)
             return False, f"Erro inesperado na receita {receita}: {e}"
@@ -420,6 +601,38 @@ def _run_recipes(inputs, receitas, operator_id, report, resumo):
             "registration_id": registration_id,
             "mediana_mm": resultado.get("scan_todo", {}).get("mediana_mm"),
         })
+
+        m = resultado.get("zona")
+        estado = resultado["status"]
+        if estado == "sucesso" and m is None:
+            estado = "sem pontos na zona"  # passou no alinhamento mas não há o que avaliar na zona
+        tentativas.append({
+            "receita": receita,
+            "registration_id": registration_id,
+            "status": estado,
+            "motivo_paragem": resultado.get("motivo_paragem"),
+            "matriz": np.array(resultado["matriz"]) if resultado.get("matriz") is not None else None,
+            "mediana_mm": m["mediana_mm"] if m else None,
+            "ate2_pct": m["ate_2mm_pct"] if m else None,
+            "ate5_pct": m["ate_5mm_pct"] if m else None,
+        })
+
+    # 5) A escolha. O consenso mede-se sobre o scan na posição original, com os vértices repetidos
+    # juntos (como nas distâncias), para cada ponto contar uma vez
+    report(total, total, "A escolher a tentativa…")
+    pontos_scan = None
+    if zona_ok is not None:
+        pontos_scan = trimesh.Trimesh(scan["vertices"], scan["faces"], process=True).vertices
+    try:
+        escolha, erro = _select_attempt(inputs, zona, tentativas, pontos_scan)
+    except Exception as e:
+        print("Erro inesperado na escolha:", e)
+        return False, f"Erro inesperado na escolha da tentativa: {e}"
+    if erro:
+        return False, erro
+    resumo["escolhida"] = escolha["escolhida"]
+    resumo["razao"] = escolha["razao"]
+    resumo["ha_consenso"] = escolha["ha_consenso"]
 
     return True, None
 
@@ -464,7 +677,8 @@ def run_alignment_batch(ct_id, scan_id, operator_id, report):
     n_sucesso = sum(1 for t in resumo["receitas"] if t["status"] == "sucesso")
     log_audit_event(
         get_current_user(), inputs["case_id"],
-        f"Alinhamento {run_uuid[:8]} ({estado}): {n_sucesso} de {len(resumo['receitas'])} tentativas com sucesso",
+        f"Alinhamento {run_uuid[:8]} ({estado}): {n_sucesso} de {len(resumo['receitas'])} tentativas com sucesso"
+        + (f"; escolhida: {resumo.get('escolhida') or 'nenhuma'}" if "razao" in resumo else ""),
     )
     return ok, resumo, erro
 
