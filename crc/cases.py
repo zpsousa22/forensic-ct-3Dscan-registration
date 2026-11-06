@@ -15,7 +15,7 @@ def get_all_cases():
     try:
         query = f"""
             SELECT case_id, user_id, process_number, age, sex,
-                   health_conditions, probable_cause, admission_date, status
+                   health_conditions, probable_cause, admission_date, status, weight_kg, height_cm
             FROM `{CASE_TABLE}`
             ORDER BY case_id
         """
@@ -29,7 +29,8 @@ def get_all_cases():
         conn.close()
 
 
-def insert_case(user_id, process_number, age, sex, health_conditions, probable_cause, admission_date, status_text):
+def insert_case(user_id, process_number, age, sex, health_conditions, probable_cause, admission_date, status_text,
+                weight_kg=None, height_cm=None):
     if not can(get_current_role(), "casos_criar_editar"):
         return False, "Não tens permissão para criar ou editar casos."
 
@@ -43,12 +44,14 @@ def insert_case(user_id, process_number, age, sex, health_conditions, probable_c
 
         query = f"""
             INSERT INTO `{CASE_TABLE}`
-            (user_id, process_number, age, sex, health_conditions, probable_cause, admission_date, status)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            (user_id, process_number, age, sex, health_conditions, probable_cause, admission_date, status,
+             weight_kg, height_cm)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """
         cursor.execute(
             query,
-            (user_id, process_number, age, sex, health_conditions, probable_cause, admission_date, status_db)
+            (user_id, process_number, age, sex, health_conditions, probable_cause, admission_date, status_db,
+             weight_kg, height_cm)
         )
         conn.commit()
         case_id = cursor.lastrowid

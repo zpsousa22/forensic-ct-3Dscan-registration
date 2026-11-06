@@ -8,7 +8,7 @@ from crc.permissions import can
 from UI.UI_popups import show_success
 from UI.UI_case_detailed import CaseDetailedView
 from UI.UI_theme import COLOR_TEXT_MUTED, FONT_TITLE, FONT_SUBTITLE, FONT_CAPTION
-from UI.UI_utils import apply_zebra_tags, build_scrollable_frame, zebra_tag, is_valid_age, DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS
+from UI.UI_utils import apply_zebra_tags, build_scrollable_frame, zebra_tag, is_valid_age, parse_measure, WEIGHT_RANGE, HEIGHT_RANGE, DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS
 
 SEX_OPTIONS = ["Masculino", "Feminino"]
 
@@ -166,22 +166,31 @@ def show_cases_page(parent, user_id):
     combo_sex.grid(row=3, column=1, padx=8, pady=8, sticky="ew")
     combo_sex.set(SEX_OPTIONS[0])
 
-    ttk.Label(form_frame, text="Condições de Saúde:").grid(row=4, column=0, padx=8, pady=8, sticky="w")
+    # Peso e altura: números (opcionais), com colunas próprias na BD (migração 009)
+    ttk.Label(form_frame, text="Peso (kg):").grid(row=4, column=0, padx=8, pady=8, sticky="w")
+    entry_weight = ttk.Entry(form_frame, width=30)
+    entry_weight.grid(row=4, column=1, padx=8, pady=8, sticky="ew")
+
+    ttk.Label(form_frame, text="Altura (cm):").grid(row=5, column=0, padx=8, pady=8, sticky="w")
+    entry_height = ttk.Entry(form_frame, width=30)
+    entry_height.grid(row=5, column=1, padx=8, pady=8, sticky="ew")
+
+    ttk.Label(form_frame, text="Condições de Saúde:").grid(row=6, column=0, padx=8, pady=8, sticky="w")
     entry_health = ttk.Entry(form_frame, width=30)
-    entry_health.grid(row=4, column=1, padx=8, pady=8, sticky="ew")
+    entry_health.grid(row=6, column=1, padx=8, pady=8, sticky="ew")
 
-    ttk.Label(form_frame, text="Causa Provável:").grid(row=5, column=0, padx=8, pady=8, sticky="w")
+    ttk.Label(form_frame, text="Causa Provável:").grid(row=7, column=0, padx=8, pady=8, sticky="w")
     entry_cause = ttk.Entry(form_frame, width=30)
-    entry_cause.grid(row=5, column=1, padx=8, pady=8, sticky="ew")
+    entry_cause.grid(row=7, column=1, padx=8, pady=8, sticky="ew")
 
-    ttk.Label(form_frame, text="Data de Admissão:").grid(row=6, column=0, padx=8, pady=8, sticky="w")
+    ttk.Label(form_frame, text="Data de Admissão:").grid(row=8, column=0, padx=8, pady=8, sticky="w")
     today = date.today()
     admission_day_var = tk.StringVar(value=f"{today.day:02d}")
     admission_month_var = tk.StringVar(value=f"{today.month:02d}")
     admission_year_var = tk.StringVar(value=str(today.year))
 
     date_frame = ttk.Frame(form_frame)
-    date_frame.grid(row=6, column=1, padx=8, pady=8, sticky="w")
+    date_frame.grid(row=8, column=1, padx=8, pady=8, sticky="w")
 
     combo_day = ttk.Combobox(
         date_frame,
@@ -211,18 +220,18 @@ def show_cases_page(parent, user_id):
     ttk.Label(date_frame, text="/").pack(side="left", padx=3)
     combo_year.pack(side="left")
 
-    ttk.Label(form_frame, text="Estado:").grid(row=7, column=0, padx=8, pady=8, sticky="w")
+    ttk.Label(form_frame, text="Estado:").grid(row=9, column=0, padx=8, pady=8, sticky="w")
     combo_status = ttk.Combobox(
         form_frame,
         values=["Ativo", "Inativo"],
         state="readonly",
         width=27
     )
-    combo_status.grid(row=7, column=1, padx=8, pady=8, sticky="ew")
+    combo_status.grid(row=9, column=1, padx=8, pady=8, sticky="ew")
     combo_status.set("Ativo")
 
     buttons_frame = ttk.Frame(form_frame)
-    buttons_frame.grid(row=8, column=0, columnspan=2, pady=10, sticky="w")
+    buttons_frame.grid(row=10, column=0, columnspan=2, pady=10, sticky="w")
 
     selected_case_id = tk.StringVar(value="")
     case_map = {}
@@ -248,6 +257,8 @@ def show_cases_page(parent, user_id):
         entry_process.delete(0, tk.END)
         entry_age.delete(0, tk.END)
         combo_sex.set(SEX_OPTIONS[0])
+        entry_weight.delete(0, tk.END)
+        entry_height.delete(0, tk.END)
         entry_health.delete(0, tk.END)
         entry_cause.delete(0, tk.END)
         today_date = date.today()
@@ -273,7 +284,7 @@ def show_cases_page(parent, user_id):
         case_map.clear()
 
         for index, row in enumerate(rows):
-            case_id, user_id, process_number, age, sex, health_conditions, probable_cause, admission_date, status = row
+            case_id, user_id, process_number, age, sex, health_conditions, probable_cause, admission_date, status, *_ = row
             status_text = "Ativo" if int(status) == 1 else "Inativo"
             case_id_str = str(case_id)
 
@@ -311,7 +322,7 @@ def show_cases_page(parent, user_id):
         if not query:
             return True
 
-        case_id, user_id, process_number, age, sex, health_conditions, probable_cause, admission_date, status = row
+        case_id, user_id, process_number, age, sex, health_conditions, probable_cause, admission_date, status, *_ = row
         status_text = "Ativo" if int(status) == 1 else "Inativo"
 
         searchable_fields = [
@@ -395,6 +406,14 @@ def show_cases_page(parent, user_id):
             return
         age = age_text or None
         sex = combo_sex.get().strip() or None
+        ok_peso, weight_kg = parse_measure(entry_weight.get(), *WEIGHT_RANGE)
+        if not ok_peso:
+            messagebox.showwarning("Peso inválido", "Introduz o peso em kg (entre 1 e 300), ou deixa em branco.")
+            return
+        ok_altura, height_cm = parse_measure(entry_height.get(), *HEIGHT_RANGE)
+        if not ok_altura:
+            messagebox.showwarning("Altura inválida", "Introduz a altura em cm (entre 30 e 250), ou deixa em branco.")
+            return
         health_conditions = entry_health.get().strip() or None
         probable_cause = entry_cause.get().strip() or None
         admission_date = get_admission_date_value()
@@ -416,7 +435,9 @@ def show_cases_page(parent, user_id):
             health_conditions,
             probable_cause,
             admission_date,
-            status_text
+            status_text,
+            weight_kg=weight_kg,
+            height_cm=height_cm,
         )
         if ok:
             refresh_cases()

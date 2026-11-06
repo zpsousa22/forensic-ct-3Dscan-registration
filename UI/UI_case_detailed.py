@@ -6,7 +6,7 @@ from crc.case_detailed import get_case_by_id, get_case_ct_rows, get_case_model_r
 from crc.permissions import can
 from crc.registration import get_case_registration_runs
 from UI.UI_popups import open_registration_popup, open_exam_popup, show_success, open_protocol_view_popup, open_registration_attempts_popup
-from UI.UI_utils import open_file_external, open_folder_external, is_valid_age, DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS
+from UI.UI_utils import open_file_external, open_folder_external, is_valid_age, parse_measure, WEIGHT_RANGE, HEIGHT_RANGE, DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS
 from UI.UI_theme import FONT_SUBTITLE
 
 SEX_OPTIONS = ["Masculino", "Feminino"]
@@ -156,6 +156,8 @@ class CaseDetailedView:
             ("Nº Processo:", "process_number"),
             ("Idade:", "age"),
             ("Sexo:", "sex"),
+            ("Peso (kg):", "weight_kg"),
+            ("Altura (cm):", "height_cm"),
             ("Condições de Saúde:", "health_conditions"),
             ("Causa Provável:", "probable_cause"),
             ("Data de Admissão:", "admission_date"),
@@ -205,12 +207,13 @@ class CaseDetailedView:
                 entry.grid(row=idx, column=1, sticky="ew", padx=6, pady=5)
                 self.fields[key] = entry
 
-        ttk.Label(parent, text="Estado:").grid(row=7, column=0, sticky="w", padx=6, pady=5)
+        linha_estado = len(labels)  # logo a seguir aos campos
+        ttk.Label(parent, text="Estado:").grid(row=linha_estado, column=0, sticky="w", padx=6, pady=5)
         status_display = ttk.Label(parent, textvariable=self.status_var, width=29, anchor="w")
-        status_display.grid(row=7, column=1, sticky="ew", padx=6, pady=5)
+        status_display.grid(row=linha_estado, column=1, sticky="ew", padx=6, pady=5)
 
         buttons = ttk.Frame(parent)
-        buttons.grid(row=8, column=0, columnspan=2, sticky="w", padx=6, pady=(10, 0))
+        buttons.grid(row=linha_estado + 1, column=0, columnspan=2, sticky="w", padx=6, pady=(10, 0))
 
         self.btn_edit = ttk.Button(buttons, text="Editar", command=self._enable_edit)
         self.btn_edit.pack(side="left", padx=(0, 6))
@@ -594,6 +597,14 @@ class CaseDetailedView:
             return
         age = age_text or None
         sex = self.fields["sex"].get().strip() or None
+        ok_peso, weight_kg = parse_measure(self.fields["weight_kg"].get(), *WEIGHT_RANGE)
+        if not ok_peso:
+            messagebox.showwarning("Peso inválido", "Introduz o peso em kg (entre 1 e 300), ou deixa em branco.")
+            return
+        ok_altura, height_cm = parse_measure(self.fields["height_cm"].get(), *HEIGHT_RANGE)
+        if not ok_altura:
+            messagebox.showwarning("Altura inválida", "Introduz a altura em cm (entre 30 e 250), ou deixa em branco.")
+            return
         health_conditions = self.fields["health_conditions"].get().strip() or None
         probable_cause = self.fields["probable_cause"].get().strip() or None
         admission_date, valid_admission_date = self._get_admission_date_value()
@@ -617,6 +628,8 @@ class CaseDetailedView:
             probable_cause,
             admission_date,
             status_text,
+            weight_kg=weight_kg,
+            height_cm=height_cm,
         )
         if not ok:
             messagebox.showerror("Erro", error_message or "Não foi possível guardar as alterações do caso.")
@@ -678,6 +691,8 @@ class CaseDetailedView:
             probable_cause,
             admission_date,
             status,
+            weight_kg,
+            height_cm,
         ) = row
 
         self.header_var.set(f"Detalhe do Caso #{self.case_id}")
@@ -692,6 +707,17 @@ class CaseDetailedView:
         self.fields["age"].insert(0, "" if age is None else str(age))
 
         self.fields["sex"].set("" if sex is None else str(sex))
+
+        # Peso e altura: com vírgula, sem o ",0" quando é inteiro (63 em vez de 63,0)
+        def medida(valor):
+            if valor is None:
+                return ""
+            return f"{float(valor):g}".replace(".", ",")
+
+        self.fields["weight_kg"].delete(0, tk.END)
+        self.fields["weight_kg"].insert(0, medida(weight_kg))
+        self.fields["height_cm"].delete(0, tk.END)
+        self.fields["height_cm"].insert(0, medida(height_cm))
 
         self.fields["health_conditions"].delete(0, tk.END)
         self.fields["health_conditions"].insert(0, "" if health_conditions is None else str(health_conditions))

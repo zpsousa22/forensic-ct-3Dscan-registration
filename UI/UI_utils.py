@@ -48,6 +48,26 @@ def is_valid_age(age_text):
         return True
     return age_text.isdigit() and 0 <= int(age_text) <= 130
 
+# Lê um número com casas decimais (peso, altura), aceitando vírgula ou ponto.
+# Devolve (True, None) se estiver vazio (é opcional), (True, número) se for válido e estiver entre
+# minimo e maximo, (False, None) se não for (os limites são os mesmos da BD: migração 009)
+def parse_measure(text, minimo, maximo):
+    text = text.strip().replace(",", ".")
+    if not text:
+        return True, None
+    try:
+        valor = float(text)
+    except ValueError:
+        return False, None
+    if not (minimo <= valor <= maximo):
+        return False, None
+    return True, round(valor, 1)
+
+
+# Limites do peso e da altura (iguais aos CHECK da BD, migração 009)
+WEIGHT_RANGE = (1, 300)
+HEIGHT_RANGE = (30, 250)
+
 # Valida se o texto não excede o tamanho máximo permitido na coluna correspondente da BD
 def is_valid_length(text, max_length):
     return len(text) <= max_length

@@ -19,7 +19,7 @@ def get_case_by_id(case_id):
     try:
         query = f"""
             SELECT case_id, user_id, process_number, age, sex,
-                   health_conditions, probable_cause, admission_date, status
+                   health_conditions, probable_cause, admission_date, status, weight_kg, height_cm
             FROM `{CASE_TABLE}`
             WHERE case_id = %s
         """
@@ -43,6 +43,8 @@ def update_case_details(
     probable_cause,
     admission_date,
     status_text,
+    weight_kg=None,
+    height_cm=None,
 ):
     if not can(get_current_role(), "casos_criar_editar"):
         return False, "Não tens permissão para criar ou editar casos."
@@ -69,6 +71,8 @@ def update_case_details(
             old_probable_cause,
             old_admission_date,
             old_status,
+            old_weight_kg,
+            old_height_cm,
         ) = old_case
 
         # Compara valores antigos com os novos, para o audit log dizer exatamente o que mudou
@@ -87,6 +91,13 @@ def update_case_details(
             changes.append("causa provável")
         if str(old_admission_date) != str(admission_date):
             changes.append(f"data de admissão de '{old_admission_date}' para '{admission_date}'")
+        def numero(valor):
+            return None if valor is None else round(float(valor), 1)  # a BD devolve Decimal
+
+        if numero(old_weight_kg) != numero(weight_kg):
+            changes.append(f"peso de '{old_weight_kg}' para '{weight_kg}' kg")
+        if numero(old_height_cm) != numero(height_cm):
+            changes.append(f"altura de '{old_height_cm}' para '{height_cm}' cm")
         if int(old_status) != status_db:
             changes.append(f"estado para {'Ativo' if status_db == 1 else 'Inativo'}")
 
@@ -99,7 +110,9 @@ def update_case_details(
                 health_conditions = %s,
                 probable_cause = %s,
                 admission_date = %s,
-                status = %s
+                status = %s,
+                weight_kg = %s,
+                height_cm = %s
             WHERE case_id = %s
         """
         cursor.execute(
@@ -113,6 +126,8 @@ def update_case_details(
                 probable_cause,
                 admission_date,
                 status_db,
+                weight_kg,
+                height_cm,
                 case_id,
             ),
         )
@@ -408,7 +423,7 @@ def validate_scan_times(start_text, end_text, passes_text):
     return True, None, {"scan_start_time": inicio, "scan_end_time": fim, "n_passes": passagens}
 
 
-#Função que permite adicionar um asset ao sistema, com a respetiva linha de CT/Scan/Report
+#Função que permite adicionar um asset ao sistema, com a respetiva linha de CT/Scan
 # `answers` são as respostas ao protocolo: {codigo: {"resposta": "sim"/"nao"/"", "nota": texto}}.
 # Só se aplica a ct/scan. Fica opcional enquanto os pop-ups não estiverem todos
 # atualizados; quando estiverem, passa a obrigatória.
@@ -420,7 +435,6 @@ def insert_asset_with_media(case_id, operator_id, date, link, media_type, answer
     table_by_type = {
         "ct": CT_TABLE,
         "scan": SCAN_TABLE,
-        "report": "report",
     }
     child_table = table_by_type.get(media_type)
     if child_table is None:
@@ -456,40 +470,30 @@ def insert_asset_with_media(case_id, operator_id, date, link, media_type, answer
             """,
             (case_id, operator_id, date, checks_filled_at, protocol_version),
         )
-        asset_id = cursor.lastrowid  # ID gerado pelo MySQL, necessário para ligar o CT/Scan/Report a este asset
+        asset_id = cursor.lastrowid  # ID gerado pelo MySQL, necessário para ligar o CT/Scan a este asset
 
-        # report tem operator_id próprio (decidido antes); ct/scan usam o operator_id do asset
-        if media_type == "report":
-            cursor.execute(
-                f"""
-                    INSERT INTO `{child_table}` (asset_id, operator_id, link)
-                    VALUES (%s, %s, %s)
-                """,
-                (asset_id, operator_id, link),
-            )
-        else:
-            # As colunas obs_* vêm do catálogo em protocol_checks.py, não do utilizador,
-            # por isso podem ir no texto da query; os valores continuam em parâmetros.
-            colunas = ["asset_id", "link"] + list(obs_columns.keys())
-            valores = [asset_id, link] + list(obs_columns.values())
-            # Scan: horas e n.º de passagens (já validados pelo validate_scan_times)
-            if media_type == "scan" and scan_times:
-                colunas += list(scan_times.keys())
-                valores += list(scan_times.values())
-            # Scan: a exportação com preenchimento (só visualização); o link é a simples, usada no alinhamento
-            if media_type == "scan" and link_filled:
-                colunas.append("link_filled")
-                valores.append(link_filled)
-            nomes = ", ".join(f"`{c}`" for c in colunas)
-            marcadores = ", ".join(["%s"] * len(colunas))
-            cursor.execute(
-                f"INSERT INTO `{child_table}` ({nomes}) VALUES ({marcadores})",
-                tuple(valores),
-            )
-            # As séries ficam ligadas a esta TC; o lastrowid aqui é o ct_id acabado de criar
-            if media_type == "ct" and series:
-                _insert_ct_series(cursor, cursor.lastrowid, series, surface_uid)
-            
+        # As colunas obs_* vêm do catálogo em protocol_checks.py, não do utilizador,
+        # por isso podem ir no texto da query; os valores continuam em parâmetros.
+        colunas = ["asset_id", "link"] + list(obs_columns.keys())
+        valores = [asset_id, link] + list(obs_columns.values())
+        # Scan: horas e n.º de passagens (já validados pelo validate_scan_times)
+        if media_type == "scan" and scan_times:
+            colunas += list(scan_times.keys())
+            valores += list(scan_times.values())
+        # Scan: a exportação com preenchimento (só visualização); o link é a simples, usada no alinhamento
+        if media_type == "scan" and link_filled:
+            colunas.append("link_filled")
+            valores.append(link_filled)
+        nomes = ", ".join(f"`{c}`" for c in colunas)
+        marcadores = ", ".join(["%s"] * len(colunas))
+        cursor.execute(
+            f"INSERT INTO `{child_table}` ({nomes}) VALUES ({marcadores})",
+            tuple(valores),
+        )
+        # As séries ficam ligadas a esta TC; o lastrowid aqui é o ct_id acabado de criar
+        if media_type == "ct" and series:
+            _insert_ct_series(cursor, cursor.lastrowid, series, surface_uid)
+        
 
         conn.commit()
 
