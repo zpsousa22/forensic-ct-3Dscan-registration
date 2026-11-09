@@ -1,5 +1,5 @@
 """
-zona de avaliacao v1 (tema b): os cortes que dizem que pontos do scan entram na avaliacao.
+zona de avaliacao v2 (tema b; v1 congelada a 5/11, v2 a 9/11): os cortes que dizem que pontos do scan entram na avaliacao.
 
 os cortes calculam-se so a partir da tc (uma vez por caso), nunca a partir de um alinhamento,
 por isso sao iguais para as 9 tentativas.
@@ -12,6 +12,12 @@ historia: a 1a versao (4/11) procurava o osso da anca como peca separada. falhou
 a 200 hu a bacia sai colada aos femures e ao sacro (articulacoes estreitas num cadaver idoso)
 e a regra escolheu a caixa toracica. a 2a versao usava a largura do esqueleto corte a corte
 em mm fixos (75 mm); esta usa a mesma largura, mas relativa a bacia e ao comprimento do proprio corpo.
+
+v2 (9/11): no caso8 (autopsiado) o corpo do esterno, serrado e solto, passou como clavicula direita (barra
+com o comprimento certo, junto ao meio -> 1a da fila); o plano ficou do lado esquerdo, a meio do torax.
+a v2 junta 2 verificacoes a ponta de fora de cada peca candidata: do lado certo do meio e a altura dos
+ombros (JANELA_OMBRO). sem numeros novos. testado com experiments/zone_v2_check.py: so o caso8 muda
+(caso1, caso 2, caso3 a caso7 iguais). ver claude/Zona_v2_Plano.md.
 """
 import numpy as np
 from scipy import ndimage
@@ -396,18 +402,28 @@ def encontrar_acromios(volume, rotulos, tabela, meio_x):
         tentativas = []
         for peca in candidatas:
             clavicula, caixa, info = _separar_clavicula(volume, rotulos, peca, meio_x, comprimento)
-            problemas = []
-            if info["alongamento"] > ALONGAMENTO_MAX:
-                problemas.append(f"não é barra (alongamento {info['alongamento']:.2f})")
-            a, b = COMPRIMENTO_CLAVICULA
-            if not a <= info["fracao_comprimento"] <= b:
-                problemas.append(f"comprimento {info['comprimento_mm']:.0f} mm = {info['fracao_comprimento']:.1%} do corpo")
             pontos = info.pop("pontos")
             dist = np.abs(pontos[:, 0] - meio_x)
             fora = int(np.argmax(dist))
             info.update({"x_mm": float(pontos[fora, 0]), "distancia_meio_mm": float(dist[fora]),
                          "ponta_fora": pontos[fora].tolist(), "distancia_meio_dentro_mm": float(dist.min()),
                          "fracao_corpo": float((pontos[fora, 2] - z_pes) / comprimento)})
+            # A ponta de fora calcula-se antes dos testes (v2): as 2 verificações novas usam-na.
+
+            problemas = []
+            if info["alongamento"] > ALONGAMENTO_MAX:
+                problemas.append(f"não é barra (alongamento {info['alongamento']:.2f})")
+            a, b = COMPRIMENTO_CLAVICULA
+            if not a <= info["fracao_comprimento"] <= b:
+                problemas.append(f"comprimento {info['comprimento_mm']:.0f} mm = {info['fracao_comprimento']:.1%} do corpo")
+            lado_certo = info["x_mm"] < meio_x if lado == "direita" else info["x_mm"] > meio_x
+            if not lado_certo:
+                problemas.append(f"ponta do lado errado ({info['x_mm'] - meio_x:+.0f} mm do meio)")
+            if not JANELA_OMBRO[0] <= info["fracao_corpo"] <= JANELA_OMBRO[1]:
+                problemas.append(f"ponta fora da altura dos ombros ({info['fracao_corpo']:.0%})")
+            # v2 (9/11): a ponta de fora da clavícula fica do seu lado do corpo e à altura dos ombros.
+            # CASO8 (autopsiado): o corpo do esterno, serrado e solto, passava a barra e o comprimento, mas
+            # tinha a ponta 40 mm do lado errado e a 72 % do corpo.
             tentativa = {"peca": peca, "clavicula": clavicula, "caixa": caixa, "info": info,
                          "valida": not problemas, "problemas": problemas}
             tentativas.append(tentativa)
@@ -502,7 +518,8 @@ def avisos_metal(zonas):
 # ---------------------------------------------------------------------------------------------
 # A zona completa (passo 4)
 
-VERSAO_ZONA = "v1"
+VERSAO_ZONA = "v2"
+# v1 (5/11) -> v2 (9/11): verificação do lado e da altura da ponta da clavícula (ver encontrar_acromios).
 
 
 def calcular_zona(volume):
