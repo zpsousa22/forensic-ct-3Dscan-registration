@@ -102,10 +102,15 @@ def _ler(todos):
         raise SystemExit("Não foi possível ligar à base de dados.")
     cursor = conn.cursor(dictionary=True)
     try:
-        # Os alinhamentos com escolha automática, com o caso e a zona
+        # Os alinhamentos com escolha automática, com o caso e a zona.
+        # O intervalo TC -> scan calcula-se aqui, a partir da TC (série da pele) e do scan como estão agora na BD,
+        # e não se lê do alinhamento (interval_ct_scan_min fica gravado no momento em que se alinha: se a hora
+        # ou a data do scan forem corrigidas depois, o valor gravado fica desatualizado). Mesma conta da app.
         cursor.execute(
             """
-                SELECT rr.registration_run_id, rr.run_uuid, rr.started_at, rr.duration_s, rr.interval_ct_scan_min,
+                SELECT rr.registration_run_id, rr.run_uuid, rr.started_at, rr.duration_s,
+                       ROUND(TIMESTAMPDIFF(SECOND, cs.acquisition_datetime,
+                                           TIMESTAMP(sa.date, s.scan_start_time)) / 60) AS interval_ct_scan_min,
                        rr.n_recipes, rr.n_success, rr.has_consensus, rr.selection_reason,
                        k.process_number AS caso, s.link AS scan_link,
                        z.right_method, z.left_method, z.warnings AS avisos_zona,
@@ -115,6 +120,8 @@ def _ler(todos):
                 JOIN ct c      ON c.ct_id = rr.ct_id
                 JOIN asset a   ON a.asset_id = c.asset_id
                 JOIN `case` k  ON k.case_id = a.case_id
+                JOIN asset sa  ON sa.asset_id = s.asset_id
+                LEFT JOIN ct_series cs ON cs.ct_series_id = rr.ct_series_id
                 LEFT JOIN ct_zone z ON z.ct_zone_id = rr.ct_zone_id
                 WHERE rr.selection_reason IS NOT NULL AND rr.status = 'concluido'
                 ORDER BY rr.started_at, rr.registration_run_id
