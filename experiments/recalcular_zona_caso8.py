@@ -6,7 +6,8 @@ atual (v2) e atualiza a linha desse caso na ct_zone. feito para o caso8: a zona 
 nao muda a estrutura da bd (decisao do ze, 9/11): so atualiza os valores da linha que ja existe, o
 computed_at (passa a ser a hora de agora: zonas calculadas antes de 9/11 = v1, depois = v2) e os avisos,
 onde fica uma nota com os valores v1 antigos e os alinhamentos que os usaram.
-os alinhamentos antigos ficam como estao (continuam ligados a esta linha; a nota explica que usaram a v1).
+os alinhamentos antigos ficam como estao (continuam ligados a esta linha; a nota explica que usaram a zona anterior).
+serve para qualquer caso (--caso): usado no caso8 (v1 -> v2, 9/11) e no caso10 (correcao da margem, 12/11).
 
 mostra a zona guardada e a nova lado a lado e so grava se se escrever SIM. se forem iguais, nao grava nada.
 depois disto, voltar a correr o alinhamento do caso na app (usa a zona ja corrigida).
@@ -95,7 +96,7 @@ def main():
             ("pés z", _num(antiga["feet_z_mm"]), _num(nova["z_pes_mm"])),
             ("crânio z", _num(antiga["head_z_mm"]), _num(nova["z_cabeca_mm"])),
         )
-        print(f"\n  {'':<17} {'guardada (v1)':>14} {'nova (' + VERSAO_ZONA + ')':>14}")
+        print(f"\n  {'':<17} {'guardada':>14} {'nova':>14}")
         for nome, a, n in campos:
             print(f"  {nome:<17} {str(a):>14} {str(n):>14}{'   ← muda' if a != n else ''}")
         print(f"  avisos guardados: {antiga['warnings'] or '—'}")
@@ -106,11 +107,11 @@ def main():
             return
 
         agora = datetime.now().replace(microsecond=0)
-        nota = (f"Zona recalculada com a {VERSAO_ZONA} a {agora:%d/%m/%Y %H:%M} "
-                f"(antes v1: crista z = {_num(antiga['crest_z_mm'])}, "
+        nota = (f"Zona recalculada com o pipeline/zone.py atual ({VERSAO_ZONA}) a {agora:%d/%m/%Y %H:%M} "
+                f"(antes: crista z = {_num(antiga['crest_z_mm'])}, "
                 f"plano direito x = {_num(antiga['right_x_mm'])} ({antiga['right_method'] or '—'}), "
                 f"plano esquerdo x = {_num(antiga['left_x_mm'])} ({antiga['left_method'] or '—'})); "
-                f"alinhamentos anteriores a esta data usaram a v1"
+                f"alinhamentos anteriores a esta data usaram a zona anterior"
                 + (f" ({', '.join(r['run_uuid'][:8] for r in runs)})." if runs else "."))
         avisos = nova["avisos"] + [nota]
         print(f"\nNota que fica nos avisos:\n  {nota}")

@@ -18,6 +18,8 @@ com o comprimento certo, junto ao meio -> 1a da fila); o plano ficou do lado esq
 a v2 junta 2 verificacoes a ponta de fora de cada peca candidata: do lado certo do meio e a altura dos
 ombros (JANELA_OMBRO). sem numeros novos. testado com experiments/zone_v2_check.py: so o caso8 muda
 (caso1, caso 2, caso3 a caso7 iguais). ver claude/Zona_v2_Plano.md.
+correcao (12/11): no caso10 (autopsiado) o esterno ficou com a ponta 39 mm do lado certo e passou; a ponta
+passa a ter de estar do lado certo por mais de MARGEM_PONTA_MEIO (5 % do corpo). so o caso10 muda.
 """
 import numpy as np
 from scipy import ndimage
@@ -264,6 +266,12 @@ ALEM_DO_MEIO_MAX = 0.03
 # clavícula fica junto ao esterno e, com o meio calculado um pouco torto (TESTE008: ~25 mm), passa para o
 # "outro lado". A caixa torácica passa mais de 100 mm para os dois lados e continua fora.
 
+MARGEM_PONTA_MEIO = 0.05
+# A ponta de fora da clavícula tem de estar do seu lado do meio por mais de 5 % do comprimento do corpo
+# (correção de 12/11). Medido (ct_zone, 12/11): clavículas 117-191 mm do meio = 7,5-11 % do corpo; corpo do
+# esterno solto (autopsiados) 2,1 % (CASO10, 39 mm) ou do lado errado (CASO8, -40 mm). 5 % fica a meio
+# entre o pior esterno e a clavícula mais curta (como o FRACAO_LARGO da crista).
+
 ALTURA_MAX_OMOPLATA = 0.15
 # Plano A2: a omoplata é a maior peça do ombro com menos de 15 % do comprimento do corpo de altura
 # (um braço inteiro tem ~35-40 %).
@@ -416,14 +424,20 @@ def encontrar_acromios(volume, rotulos, tabela, meio_x):
             a, b = COMPRIMENTO_CLAVICULA
             if not a <= info["fracao_comprimento"] <= b:
                 problemas.append(f"comprimento {info['comprimento_mm']:.0f} mm = {info['fracao_comprimento']:.1%} do corpo")
-            lado_certo = info["x_mm"] < meio_x if lado == "direita" else info["x_mm"] > meio_x
-            if not lado_certo:
+            lado_mm = (meio_x - info["x_mm"]) if lado == "direita" else (info["x_mm"] - meio_x)
+            # Distância da ponta ao meio com sinal: positiva = do lado certo.
+            margem_mm = MARGEM_PONTA_MEIO * comprimento
+            if lado_mm <= 0:
                 problemas.append(f"ponta do lado errado ({info['x_mm'] - meio_x:+.0f} mm do meio)")
+            elif lado_mm <= margem_mm:
+                problemas.append(f"ponta só {lado_mm:.0f} mm do lado certo (mínimo {margem_mm:.0f} mm)")
             if not JANELA_OMBRO[0] <= info["fracao_corpo"] <= JANELA_OMBRO[1]:
                 problemas.append(f"ponta fora da altura dos ombros ({info['fracao_corpo']:.0%})")
             # v2 (9/11): a ponta de fora da clavícula fica do seu lado do corpo e à altura dos ombros.
             # CASO8 (autopsiado): o corpo do esterno, serrado e solto, passava a barra e o comprimento, mas
             # tinha a ponta 40 mm do lado errado e a 72 % do corpo.
+            # Correção (12/11): "do lado certo" passou a ser por mais de MARGEM_PONTA_MEIO. CASO10 (autopsiado):
+            # o esterno tinha a ponta só 39 mm do lado certo (2,1 % do corpo) e a 75 %, e passava.
             tentativa = {"peca": peca, "clavicula": clavicula, "caixa": caixa, "info": info,
                          "valida": not problemas, "problemas": problemas}
             tentativas.append(tentativa)
