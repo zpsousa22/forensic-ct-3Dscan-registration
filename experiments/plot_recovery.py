@@ -1,0 +1,65 @@
+r"""
+figura do teste de recuperacao: taxa de sucesso em funcao do angulo, uma linha por metodo.
+so teste: nao entra na app nem na bd. le o csv do experiments/run_recovery.py.
+usa so csv + matplotlib (sem pandas, que nao esta no ambiente).
+
+sucesso = o ensaio nao falhou e o erro (deslocamento rms) ficou abaixo de --limite_mm (5 mm, como no run_recovery).
+grava <nome>.pdf (para a tese) e <nome>.png na pasta do csv.
+
+uso:
+  python -m experiments.plot_recovery --csv "assets\CASO2_10\recuperacao\recuperacao_fino_v03.csv"
+"""
+import argparse
+import csv
+from collections import defaultdict
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+
+METODOS = [("p2p", "Ponto-a-ponto", "o", "-"), ("p2pl", "Ponto-a-plano", "s", "-"),
+           ("trim", "TrICP", "^", "--"), ("gicp", "GICP", "D", "--")]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--csv", required=True)
+    parser.add_argument("--limite_mm", type=float, default=5.0)
+    parser.add_argument("--nome", default="bacia_convergencia")
+    args = parser.parse_args()
+
+    ficheiro = Path(args.csv)
+    contagem = defaultdict(lambda: [0, 0])  # (metodo, angulo) -> [sucessos, ensaios]
+    with open(ficheiro, newline="", encoding="utf-8") as f:
+        for linha in csv.DictReader(f):
+            falhou = linha["falhou"].strip().lower() in ("true", "1")
+            erro = float(linha["erro_mm"]) if linha["erro_mm"] else float("inf")
+            chave = (linha["metodo"], float(linha["angulo_graus"]))
+            contagem[chave][1] += 1
+            if not falhou and erro < args.limite_mm:
+                contagem[chave][0] += 1
+
+    angulos = sorted({a for _, a in contagem})
+    fig, ax = plt.subplots(figsize=(6.4, 4.0))
+    print("Taxa de sucesso (%) por ângulo:", " ".join(f"{a:5.0f}" for a in angulos))
+    for chave, nome, marcador, estilo in METODOS:
+        taxas = [100 * contagem[(chave, a)][0] / contagem[(chave, a)][1] for a in angulos]
+        ax.plot(angulos, taxas, marker=marcador, linestyle=estilo, linewidth=1.4, markersize=5, label=nome)
+        print(f"  {nome:14}", " ".join(f"{t:5.0f}" for t in taxas))
+    ax.set_xlabel("Ângulo da rotação aplicada (°)")
+    ax.set_ylabel("Taxa de sucesso (%)")
+    ax.set_xticks(angulos)
+    ax.set_ylim(-5, 105)
+    ax.grid(True, linewidth=0.4, alpha=0.5)
+    ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=4)
+    fig.tight_layout()
+
+    for ext in ("pdf", "png"):
+        destino = ficheiro.parent / f"{args.nome}.{ext}"
+        fig.savefig(destino, dpi=200)
+        print(f"Gravado: {destino}")
+    n_min = min(n for _, n in contagem.values())
+    print(f"({n_min} repetições por ângulo e método; sucesso = sem falha e erro < {args.limite_mm} mm)")
+
+
+if __name__ == "__main__":
+    main()

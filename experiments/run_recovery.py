@@ -46,6 +46,8 @@ def main():
     p = PARAMETROS
 
     saida = Path(args.saida)
+    saida.parent.mkdir(parents=True, exist_ok=True)
+    # Cria a pasta de saída se ainda não existir.
     feitos = set()
     if saida.exists():
         with open(saida, newline="", encoding="utf-8") as f:
