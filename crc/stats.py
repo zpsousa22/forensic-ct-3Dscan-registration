@@ -1,6 +1,8 @@
 # Estatísticas da app: contagens e números para o ecrã Estatísticas (UI/UI_stats.py).
 # Só lê a base de dados (não grava nada). Os alinhamentos de antes da escolha automática
 # (sem selection_reason) contam nos totais mas não na escolha nem nos gráficos.
+# Totais: todos os alinhamentos (uso da app). Escolha, método e mediana: um por caso, o alinhamento
+# mais recente com escolha automática (um caso alinhado duas vezes, como o CASO8, conta uma vez).
 from config import get_connection
 from crc.utils import CASE_TABLE, ASSET_TABLE, CT_TABLE, SCAN_TABLE, REGISTRATION_TABLE, REGISTRATION_RUN_TABLE, REGISTRATION_METRIC_TABLE
 
@@ -13,8 +15,8 @@ def _metodo_fino(receita):
 
 #Função que devolve tudo o que o ecrã das Estatísticas mostra, num dicionário (ou None se não ligar à BD):
 #  totais: casos, casos_ativos, tc, scans, alinhamentos, duracao_media_s
-#  escolha: com_consenso, sem_consenso, sem_escolha (só alinhamentos com escolha automática)
-#  metodos: {método fino: n.º de vezes escolhido}
+#  escolha: com_consenso, sem_consenso, sem_escolha (um por caso: o alinhamento mais recente com escolha automática)
+#  metodos: {método fino: n.º de casos em que foi escolhido} (o mesmo alinhamento de cada caso)
 #  medianas: [(caso, mediana na zona da escolhida)] — o alinhamento mais recente com escolhida de cada caso
 def get_stats():
     conn = get_connection()
@@ -35,14 +37,27 @@ def get_stats():
         )
         alinhamentos, duracao_media = cursor.fetchone()
 
-        # 2) Resultado da escolha automática (um por alinhamento que passou pela escolha)
-        cursor.execute(
-            f"""
-                SELECT rr.has_consensus,
-                       (SELECT COUNT(*) FROM `{REGISTRATION_TABLE}` r
-                        WHERE r.registration_run_id = rr.registration_run_id AND r.is_selected = 1)
+        # O alinhamento mais recente com escolha automática de cada caso (para os blocos 2 e 3)
+        ultimo_por_caso = f"""
+            WITH ultimo AS (
+                SELECT rr.registration_run_id, rr.has_consensus,
+                       ROW_NUMBER() OVER (PARTITION BY a.case_id
+                                          ORDER BY rr.started_at DESC, rr.registration_run_id DESC) AS n
                 FROM `{REGISTRATION_RUN_TABLE}` rr
-                WHERE rr.selection_reason IS NOT NULL
+                INNER JOIN `{CT_TABLE}` c ON c.ct_id = rr.ct_id
+                INNER JOIN `{ASSET_TABLE}` a ON a.asset_id = c.asset_id
+                WHERE rr.selection_reason IS NOT NULL AND rr.status = 'concluido'
+            )
+        """
+
+        # 2) Resultado da escolha automática (um por caso)
+        cursor.execute(
+            ultimo_por_caso + f"""
+                SELECT u.has_consensus,
+                       (SELECT COUNT(*) FROM `{REGISTRATION_TABLE}` r
+                        WHERE r.registration_run_id = u.registration_run_id AND r.is_selected = 1)
+                FROM ultimo u
+                WHERE u.n = 1
             """
         )
         escolha = {"com_consenso": 0, "sem_consenso": 0, "sem_escolha": 0}
@@ -54,13 +69,14 @@ def get_stats():
             else:
                 escolha["sem_consenso"] += 1
 
-        # 3) Método escolhido
+        # 3) Método escolhido (um por caso, o mesmo alinhamento do bloco 2)
         cursor.execute(
-            f"""
+            ultimo_por_caso + f"""
                 SELECT r.recipe
-                FROM `{REGISTRATION_TABLE}` r
-                INNER JOIN `{REGISTRATION_RUN_TABLE}` rr ON rr.registration_run_id = r.registration_run_id
-                WHERE r.is_selected = 1 AND rr.selection_reason IS NOT NULL
+                FROM ultimo u
+                INNER JOIN `{REGISTRATION_TABLE}` r
+                        ON r.registration_run_id = u.registration_run_id AND r.is_selected = 1
+                WHERE u.n = 1
             """
         )
         metodos = {}
