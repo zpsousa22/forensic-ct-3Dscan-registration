@@ -20,8 +20,7 @@ Figuras:
 - Por baixo de cada painel: o método de cada plano.
 
 Só teste: não entra na app nem na BD. Só lê a BD e a TC.
-Grava PNG e PDF em assets\resultados\figuras_zona\ com a data e a hora no nome (nunca sobrescreve) e copia para a
-pasta Transferências (Downloads) e para a pasta GRAFICOS FINAIS do projeto.
+Grava PNG e PDF em assets\resultados\figuras_zona\ com a data e a hora no nome (nunca sobrescreve).
 
 Uso (na pasta do projeto; ~4 min por caso a ler a TC):
   python -m experiments.figura_zona_casos                 (as três figuras)
@@ -29,7 +28,6 @@ Uso (na pasta do projeto; ~4 min por caso a ler a TC):
   python -m experiments.figura_zona_casos --casos CASO4,CASO9    (só estes, figura zona_falhas)
 """
 import argparse
-import shutil
 import time
 from datetime import datetime
 from pathlib import Path
@@ -248,9 +246,6 @@ def main():
     saida = Path(args.pasta_saida)
     saida.mkdir(parents=True, exist_ok=True)
     carimbo = datetime.now().strftime("%Y-%m-%d_%Hh%M")
-    transferencias = Path.home() / "Downloads"
-    finais = Path(get_project_root()) / "GRAFICOS FINAIS"  # onde ficam as figuras finais da tese
-    finais.mkdir(parents=True, exist_ok=True)
     for nome_fig, grupo in figuras:
         fig, eixos = plt.subplots(1, len(grupo), figsize=(3.8 * len(grupo), 8), squeeze=False)
         for i, caso in enumerate(grupo):
@@ -265,15 +260,6 @@ def main():
         fig.savefig(pdf)
         plt.close(fig)
         print(f"Gravado: {png}\nGravado: {pdf}")
-        shutil.copy2(png, finais / png.name)
-        shutil.copy2(pdf, finais / pdf.name)
-        print(f"Copiado para: {finais}")
-        if transferencias.is_dir():
-            shutil.copy2(png, transferencias / png.name)
-            shutil.copy2(pdf, transferencias / pdf.name)
-            print(f"Copiado para: {transferencias}")
-        else:
-            print(f"Pasta {transferencias} não encontrada; não copiei.")
 
 
 if __name__ == "__main__":

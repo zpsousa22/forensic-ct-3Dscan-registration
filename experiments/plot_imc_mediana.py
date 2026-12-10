@@ -1,5 +1,5 @@
 r"""
-Teste (fica em experiments, não entra na app): figura IMC vs mediana na zona da escolhida de cada caso.
+Análise (não faz parte da app): figura IMC vs mediana na zona da escolhida de cada caso.
 Vai buscar tudo à BD (só lê, não grava nada nela): a escolhida de cada caso e a mediana na zona (mesmo caminho do
 results_table.py, o alinhamento mais recente de cada caso) e, de cada caso, peso, altura, autópsia e prótese da anca.
 
@@ -25,7 +25,6 @@ Uso (na pasta do projeto):
 import argparse
 import csv
 import re
-import shutil
 import unicodedata
 from datetime import datetime
 from pathlib import Path
@@ -37,7 +36,7 @@ from matplotlib.lines import Line2D
 from matplotlib.ticker import FuncFormatter
 
 from config import get_connection
-from crc.add_asset import get_assets_dir, get_project_root
+from crc.add_asset import get_assets_dir
 from experiments.results_table import _chave_caso, _ler
 
 AZUL, VERMELHO = "#1f77b4", "#d62728"
@@ -145,7 +144,7 @@ def _desenhar(pontos, modo, destinos):
     ax.margins(x=0.12)  # margem lateral para os nomes dos pontos das pontas não saírem do gráfico
     ax.axhline(1, color="black", linestyle="--", linewidth=1)
     ax.text(ax.get_xlim()[1], 1.015, "1 mm (resolução da TC)", fontsize=8, ha="right", va="bottom")
-    ax.set_ylim(0, 1.3)  # cabe o ponto mais alto (CASO24, 1,22 mm)
+    ax.set_ylim(0, 1.3)  # cabe o ponto mais alto
     ax.set_title("Mediana na zona por IMC e estado de autópsia", fontsize=11)
     ax.set_xlabel("IMC (kg/m²)")
     ax.set_ylabel("Mediana na zona (mm)")
@@ -169,13 +168,9 @@ def _desenhar(pontos, modo, destinos):
     ax.legend(handles=legenda, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=2)
     fig.tight_layout()
     _escrever_nomes(fig, ax, pontos, modo)
-    finais = Path(get_project_root()) / "GRAFICOS FINAIS"  # figuras finais da tese
-    finais.mkdir(parents=True, exist_ok=True)
     for destino in destinos:
         fig.savefig(destino, dpi=200)
         print(f"Gravado: {destino}")
-        shutil.copy2(destino, finais / Path(destino).name)
-        print(f"Copiado para: {finais}")
     plt.close(fig)
 
 

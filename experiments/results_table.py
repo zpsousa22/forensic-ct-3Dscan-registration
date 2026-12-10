@@ -1,5 +1,5 @@
 r"""
-Teste (fica em experiments, não entra na app): tabela de resultados da tese a partir da base de dados.
+Análise (não faz parte da app): tabela de resultados da tese a partir da base de dados.
 
 Lê os alinhamentos feitos com a escolha automática (com selection_reason) e, de cada caso, o mais recente
 (--todos para todos). Só lê a BD: não grava nada nela.

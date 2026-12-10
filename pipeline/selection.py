@@ -1,12 +1,12 @@
 """
-Escolha automática da tentativa (tema B, passos 5-7): entre as tentativas de um alinhamento, qual fica escolhida
+Escolha automática da tentativa: entre as tentativas de um alinhamento, qual fica escolhida
 e porquê. Sem BD, sem interface, sem prints: só decide e devolve.
 
-1. Condições mínimas (passo 5), medidas na zona: sucesso, não parou por máximo de iterações, >= 50 % dos pontos
+1. Condições mínimas, medidas na zona: sucesso, não parou por máximo de iterações, >= 50 % dos pontos
    a <= 5 mm, mediana <= 2 mm. Se nenhuma passa: "nenhuma tentativa válida", sem escolha.
-2. Consenso (passo 6): tentativas que põem o scan no mesmo sítio (deslocamento RMS na zona <= 2 mm entre todas
+2. Consenso: tentativas que põem o scan no mesmo sítio (deslocamento RMS na zona <= 2 mm entre todas
    as do grupo), com pelo menos 2 métodos finos diferentes. Se não há, escolhe-se na mesma, "sem consenso".
-3. Desempate (passo 7): menor mediana na zona, depois mais pontos a <= 2 mm, depois grosseiro FPFH.
+3. Desempate: menor mediana na zona, depois mais pontos a <= 2 mm, depois grosseiro FPFH.
 
 Cada tentativa é um dicionário com: receita, status, motivo_paragem, matriz (4x4) e as métricas da zona
 (mediana_mm, ate2_pct, ate5_pct).
@@ -81,7 +81,7 @@ def consenso(validas, tabela):
     return melhor, metodos, len(metodos) >= MIN_METODOS_CONSENSO
 
 
-# Passo 7: menor mediana na zona -> mais pontos a <= 2 mm -> grosseiro FPFH. Devolve (escolhida, critério).
+# Desempate: menor mediana na zona -> mais pontos a <= 2 mm -> grosseiro FPFH. Devolve (escolhida, critério).
 def desempatar(candidatas):
     menor = min(c["mediana_mm"] for c in candidatas)
     empatadas = [c for c in candidatas if c["mediana_mm"] - menor < EMPATE_MEDIANA_MM]
@@ -97,7 +97,8 @@ def desempatar(candidatas):
     return escolhida, f"empate total (mediana {menor:.2f} mm, {maior:.1f} % a <= 2 mm); grosseiro FPFH"
 
 
-# Aplica os passos 5-7. Devolve um dicionário com a escolhida (ou None), a razão em texto
+# Aplica as três regras (condições mínimas, consenso, desempate). Devolve um dicionário com a escolhida
+# (ou None), a razão em texto
 # (vai para selection_reason) e o caminho até lá (chumbadas, tabela, grupo).
 def escolher(tentativas, pontos_scan, zona):
     chumbadas = {t["receita"]: condicoes_minimas(t) for t in tentativas}

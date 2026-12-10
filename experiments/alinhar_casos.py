@@ -1,6 +1,6 @@
 r"""
-Realinha todos os casos de teste com a zona final (regras de 19/11, "v2"), para que todos os números da tese
-saiam da mesma versão do método. Decidido a 20/11.
+Realinha todos os casos de teste com a zona final ("v2"), para que todos os números da tese
+saiam da mesma versão do método.
 
 Para cada caso (por defeito CASO3 a CASO15), um a seguir ao outro:
   1) Zona: recalcula a zona da TC com o pipeline/zone.py atual; se mudou, atualiza a linha da ct_zone
@@ -12,7 +12,7 @@ Para cada caso (por defeito CASO3 a CASO15), um a seguir ao outro:
      linha do alinhamento; nos eventos da auditoria que apontavam para eles a ligação fica vazia e o texto
      fica) e as pastas dele (Registration/<alinhamento> e Modelo3D/<alinhamento>). Fica um evento na auditoria.
      Se der erro, não apaga nada: o caso fica com o alinhamento antigo (e o novo, interrompido, fica na BD).
-Os alinhamentos mais antigos do que o mais recente ficam todos (ex.: o do caso 13 com o scan trocado).
+Os alinhamentos mais antigos do que o mais recente ficam todos (ex.: um caso cujo scan foi trocado).
 Os ids novos são sempre maiores (a BD nunca reutiliza ids); as pastas novas têm o código do alinhamento novo.
 
 Antes de mexer em qualquer caso: confirma a migração 011, mostra a lista do que vai fazer e pede SIM.
@@ -21,7 +21,7 @@ Terminal: uma linha por caso; detalhe em assets\resultados\realinhamento_<data>_
 ~12 min por caso (zona ~3 + alinhamento ~9); ~2,5 h para os 13.
 
 Uso (na pasta do projeto):
-  python -m experiments.alinhar_casos --utilizador <login> --operador Zé [--casos CASO6 CASO14] [--so-ver]
+  python -m experiments.alinhar_casos --utilizador <login> --operador <nome> [--casos CASO6 CASO14] [--so-ver]
   --so-ver: só mostra a lista, não mexe em nada.
 """
 import argparse
@@ -112,7 +112,7 @@ def _plano_caso(cursor, caso):
         return {"caso": caso, "case_id": case_id, "erro": "falta TC ou scan"}
     ct_id, ct_data, _, ct_link = tcs[0]
     scan_id, scan_data, _, _ = scans[0]
-    # O mais recente de cada (data, depois n.º): no CASO13 é o 2.º scan (o 1.º era o do CASO12).
+    # O mais recente de cada (data, depois n.º): se um caso tiver dois scans, fica o 2.º.
 
     cursor.execute(
         f"""
@@ -333,7 +333,7 @@ def _apagar_antigo(p, novo_uuid, raiz, txt):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--utilizador", required=True, help="login da app (para a auditoria e as permissões)")
-    parser.add_argument("--operador", required=True, help="parte do nome do operador do alinhamento, ex.: Zé")
+    parser.add_argument("--operador", required=True, help="parte do nome do operador do alinhamento, ex.: Silva")
     parser.add_argument("--casos", nargs="*", help="só estes casos (por defeito CASO3 a CASO15)")
     parser.add_argument("--so-ver", action="store_true", help="só mostra a lista, não mexe em nada")
     args = parser.parse_args()

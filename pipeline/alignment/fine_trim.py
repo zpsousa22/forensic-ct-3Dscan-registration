@@ -13,7 +13,7 @@ import numpy as np
 from pipeline.alignment.fine_p2pl import resolver_ponto_a_plano
 
 XI_MIN = 0.2   # nunca ficar com menos de 20% dos pares
-LAMBDA = 2.0   # valor proposto por chetverikov et al. (referência a confirmar)
+LAMBDA = 2.0   # valor proposto por Chetverikov et al.
 
 
 # Fração de pares a manter, a partir das distâncias ao quadrado de cada par.
@@ -23,14 +23,12 @@ def estimar_xi(dist2, xi_min=XI_MIN, lam=LAMBDA):
     k = np.arange(1, n + 1)
     xi = k / n
     # Para cada k possível: ficar com os k melhores pares = ficar com a fração k/n.
-
+    # Erro médio dos k melhores (soma acumulada / quantos são), todos os k de uma vez.
     erro = np.cumsum(ordenadas) / k
-    # Erro médio dos k melhores (soma acumulada / quantos são) - todos os k de uma vez.
-
     custo = erro / xi ** (1 + lam)
+    # Abaixo de xi_min não é permitido (infinito = nunca escolhido); ganha o xi de menor custo.
     custo[xi < xi_min] = np.inf
     return float(xi[np.argmin(custo)])
-    # O xi com menor custo. Abaixo de xi_min não é permitido (infinito = nunca escolhido).
 
 
 # Igual ao ponto-a-plano, mas antes deita fora os piores pares (fica só com a fração xi).

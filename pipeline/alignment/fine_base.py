@@ -18,7 +18,7 @@ def icp(pontos_scan, pontos_tc, matriz_inicial, resolver, dist_max_mm,
         max_iteracoes=100, tol_erro_mm=1e-4, tol_passo_mm=1e-3, tol_passo_graus=1e-4, normais_tc=None, normais_scan=None):
     arvore_tc = cKDTree(pontos_tc)
     # A TC não se mexe: a árvore faz-se UMA vez e serve para todas as iterações.
-    #normais_tc só para métodos que precisam de normais (ponto-a-plano). Se não forem dadas, o resolver não as usa.
+    # normais_tc só para métodos que precisam de normais (ponto-a-plano). Se não forem dadas, o resolver não as usa.
 
     matriz = matriz_inicial.copy()
     historico = []
@@ -60,7 +60,7 @@ def icp(pontos_scan, pontos_tc, matriz_inicial, resolver, dist_max_mm,
 
         # Versão 0.3: saiu o alarme "erro robusto > 1,5 x o melhor já atingido".
         # Nas 3 versões que teve deu falsos alarmes em 4 dos 5 métodos finos (trim+curv, gicp, p2p, p2pl)
-        # e nunca apanhou uma divergência a sério (teste de repetibilidade, CASO1, 2/11/2026).
+        # e nunca apanhou uma divergência a sério (teste de repetibilidade).
         # Fica a proteção dos pares (lá em cima) e o máximo de iterações.
 
         if len(historico) > 1:

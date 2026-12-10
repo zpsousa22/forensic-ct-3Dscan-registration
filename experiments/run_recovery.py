@@ -8,8 +8,8 @@ Os 4 métodos levam exatamente os mesmos movimentos (justo).
 Grava uma linha por ensaio num CSV, logo a seguir a cada ensaio.
 Se parar a meio (ou Ctrl+C), corre-se outra vez: salta o que já está no CSV e continua.
 
-Uso:  python -m experiments.run_recovery
-      python -m experiments.run_recovery --repeticoes 1 --angulos 0 30     (ensaio rápido)
+Uso:  python -m experiments.run_recovery --stl_tc <pele_tc.stl> [--saida recuperacao_fino.csv]
+      python -m experiments.run_recovery --stl_tc <pele_tc.stl> --repeticoes 1 --angulos 0 30     (ensaio rápido)
 """
 import argparse
 import csv
@@ -36,8 +36,8 @@ COLUNAS = ["versao", "metodo", "angulo_graus", "translacao_mm", "repeticao", "fa
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--stl_tc", default=r"C:\IML\resultados\pele_tc_-500HU_passo1_sem_mesa.stl")
-    parser.add_argument("--saida", default=r"C:\IML\resultados\recuperacao_fino.csv")
+    parser.add_argument("--stl_tc", required=True, help="STL da pele da TC")
+    parser.add_argument("--saida", default="recuperacao_fino.csv", help="CSV de saída")
     parser.add_argument("--angulos", type=float, nargs="+", default=[0, 5, 10, 15, 20, 25, 30, 45, 60, 90])
     parser.add_argument("--repeticoes", type=int, default=10)
     parser.add_argument("--translacao", type=float, default=20.0)

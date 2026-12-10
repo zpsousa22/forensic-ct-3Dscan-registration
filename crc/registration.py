@@ -57,6 +57,7 @@ def get_available_ct_for_registration(case_id):
         cursor.close()
         conn.close()
 
+
 # Devolve todos os Scan deste caso, para escolher na registration
 def get_available_scan_for_registration(case_id):
     conn = get_connection()
@@ -81,6 +82,7 @@ def get_available_scan_for_registration(case_id):
     finally:
         cursor.close()
         conn.close()
+
 
 # Regista um Modelo 3D novo, ligado a uma registration já existente
 def insert_model_3d(registration_id, operator_id, date, link, case_id):
@@ -123,6 +125,7 @@ def insert_model_3d(registration_id, operator_id, date, link, case_id):
     finally:
         cursor.close()
         conn.close()
+
 
 # Junta tudo o que é preciso para alinhar um par TC + scan: caminhos, série de superfície,
 # caso, intervalo TC -> scan e onde guardar a pele. Devolve (dicionário, None) ou (None, mensagem).
@@ -416,7 +419,7 @@ def get_ct_zone(ct_series_id):
 
 # O zone.py descreve o método de cada plano por extenso; na BD fica só o nome curto
 METODOS_PLANO = {"clavícula": "clavicula", "acrómio pela omoplata (A2)": "omoplata", "simetria": "simetria"}
-# "simetria" (19/11): plano espelhado do outro lado; precisa da migração 011.
+# "simetria": plano espelhado do outro lado; precisa da migração 011.
 
 
 # Grava a zona calculada de uma série da TC na ct_zone (uma vez por série).
@@ -457,10 +460,11 @@ def save_ct_zone(ct_series_id, zona):
         conn.close()
 
 
-# Zona manual (30/11/2026): quando a zona automática falha (por exemplo, braços ligados ao eixo do corpo), o perito
+# Zona manual: quando a zona automática falha (por exemplo, braços ligados ao eixo do corpo), o perito
 # marca a crista e os dois planos à mão, na TC, e a zona fica gravada com o método "manual" e uma nota nos avisos.
 # A seguir volta-se a alinhar: o alinhamento usa a zona que já está gravada, e a escolha automática corre com ela.
 # Precisa da migração 012 (a BD só aceita o método "manual" depois dela).
+
 
 # Devolve a zona ligada a um alinhamento, com os limites dos valores aceites, para o pop-up da zona manual.
 # Devolve um dicionário ou None (alinhamento sem zona gravada).
@@ -708,7 +712,7 @@ def _update_model_link(model_3d_id, link):
 
 # Grava os Modelos 3D de uma tentativa: o scan com textura posto na posição da TC pela matriz.
 #  - simples: sempre (é o scan com que se alinhou, fica sempre certo)
-#  - preenchido: se o scan tiver essa exportação. O Artec pode exportá-la noutra posição (caso 2: 501 mm ao lado),
+#  - preenchido: se o scan tiver essa exportação. O Artec pode exportá-la noutra posição (já houve um a 501 mm ao lado),
 #    por isso primeiro encaixa-se o preenchido no simples (encaixar_preenchido) e só se grava se encaixar bem.
 #    As contas ficam em modelo_3d_info.json, ao lado do OBJ.
 # Cada um vai para a sua pasta (Modelo3D/<alinhamento>/simples e .../preenchido) e tem a sua linha na model_3d.

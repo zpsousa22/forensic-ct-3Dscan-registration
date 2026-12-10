@@ -1,5 +1,5 @@
 r"""
-Teste (fica em experiments, não entra na app): fitness a 20 mm do alinhamento grosseiro, PCA e FPFH, por caso.
+Análise (não faz parte da app): fitness a 20 mm do alinhamento grosseiro, PCA e FPFH, por caso.
 Lê o tentativas.csv, o escolhidas.csv e o deslocamentos.csv que o results_table.py já gravou (sem --rapido);
 não lê a BD nem os scans.
 
@@ -11,7 +11,7 @@ Figura (grosseiro_fitness.png): dois grupos (PCA / FPFH), um ponto por caso, com
        mostra-se a mediana das cinco execuções.
   Linha tracejada a 20 % = limite da validação do alinhamento grosseiro (nunca ativada).
 
---tese: grava também PDF (nome com _tese) e copia PNG e PDF para a pasta Transferências (Downloads).
+--tese: grava também PDF (nome com _tese).
 
 Uso (na pasta do projeto):
   python -m experiments.plot_grosseiro_casos [--pasta assets\resultados\<pasta>] [--excluir CASO1,CASO2,CASO7] [--tese]

@@ -32,7 +32,7 @@ from pipeline.transforms import aplicar, deslocamento_rms, decompor
 from pipeline.errors import ErroAlinhamento
 
 LIMITE_MM = 1.0
-# Decidido antes de ver números: resolução da TC (píxel 0,977 mm, cortes de 1 mm).
+# Fixado antes de ver os resultados: resolução da TC (píxel 0,977 mm, cortes de 1 mm).
 # Só se aplica ao resultado final; o grosseiro é suposto variar (o fino corrige).
 
 COLUNAS = ["grupo", "repeticao", "estado", "fitness_grosseiro", "fitness_final", "rmse_mm", "duracao_s"]

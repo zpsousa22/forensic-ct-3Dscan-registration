@@ -1,5 +1,5 @@
 r"""
-Teste (fica em experiments, não entra na app): valores próprios das duas peles e fitness das 4 orientações do PCA,
+Análise (não faz parte da app): valores próprios das duas peles e fitness das 4 orientações do PCA,
 por caso. Não grava nada na BD; só lê. Escreve um CSV novo na pasta de resultados.
 
 Para cada caso de teste (o alinhamento mais recente com escolha automática; fora CASO1, CASO2 e CASO7):

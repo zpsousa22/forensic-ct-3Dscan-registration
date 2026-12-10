@@ -19,7 +19,7 @@ from pipeline.prepare import subamostrar, calcular_normais
 from pipeline.quality import avaliar
 from pipeline.transforms import aplicar
 
-# 0.3 (2/11/2026): saiu o alarme de divergência do erro robusto no fine_base.icp (falsos alarmes).
+# 0.3: saiu o alarme de divergência do erro robusto no fine_base.icp (falsos alarmes).
 PIPELINE_VERSION = "0.3"
 
 PARAMETROS = {

@@ -1,5 +1,5 @@
 r"""
-Teste (fica em experiments, não entra na app): figuras agregadas dos resultados, uma caixa com um ponto por caso.
+Análise (não faz parte da app): figuras agregadas dos resultados, uma caixa com um ponto por caso.
 Lê os CSV que o results_table.py já gravou; não lê a BD nem os scans e não mede nada de novo.
 
 Figura 1 (zona_vs_corpo.png): para a escolhida de cada caso, zona e corpo todo lado a lado
@@ -8,10 +8,9 @@ Figura 2 (receitas_mediana_zona.png): mediana na zona de cada uma das 9 receitas
   um ponto por caso (só tentativas com sucesso). Eixo logarítmico, linha a 2 mm = condição mínima.
 
 Caixa: P25-P75, linha: mediana entre casos, bigodes: 1,5 x IQR (com poucos casos a regra clássica serve).
-Pontos ocos = casos escolhidos em --marcar (por omissão nenhum: a zona final já corrigiu o CASO6 e o CASO14).
+Pontos ocos = casos escolhidos em --marcar (por omissão nenhum).
 
---tese: sem títulos (a legenda do LaTeX explica), grava também PDF (nome com _tese) e copia PNG e PDF para a pasta
-Transferências (Downloads).
+--tese: sem títulos (a legenda fica no texto), grava também PDF (nome com _tese).
 
 Uso (na pasta do projeto):
   python -m experiments.plot_resultados_casos [--pasta assets\resultados\<pasta>] [--excluir CASO1,CASO2,CASO7] [--tese]
@@ -19,7 +18,6 @@ Uso (na pasta do projeto):
 import argparse
 import csv
 import re
-import shutil
 from pathlib import Path
 
 import matplotlib
@@ -27,7 +25,6 @@ matplotlib.use("Agg")  # grava imagens sem abrir janelas
 import matplotlib.pyplot as plt
 import numpy as np
 
-from crc.add_asset import get_project_root
 
 RECEITAS = ("pca+p2p", "fpfh+p2p", "pca+p2pl", "fpfh+p2pl", "pca+trim", "fpfh+trim", "fpfh+trim+curv",
             "pca+gicp", "fpfh+gicp")
@@ -86,7 +83,7 @@ def _pontos(ax, posicoes, valores, casos, marcar, cor, horizontal=False):
                 markeredgecolor="white" if cheio else cor, markeredgewidth=0.4, alpha=0.85, zorder=3)
 
 
-# Grava o PNG (e, para a tese, o PDF e a cópia nas Transferências).
+# Grava o PNG (e, com --tese, também o PDF).
 def _gravar(fig, caminho, tese):
     fig.savefig(caminho, dpi=150)
     print(f"Gravado: {caminho}")
@@ -94,18 +91,6 @@ def _gravar(fig, caminho, tese):
         pdf = caminho.with_suffix(".pdf")
         fig.savefig(pdf)
         print(f"Gravado: {pdf}")
-        transferencias = Path.home() / "Downloads"
-        if transferencias.is_dir():
-            shutil.copy2(caminho, transferencias / caminho.name)
-            shutil.copy2(pdf, transferencias / pdf.name)
-            print(f"Copiado para: {transferencias}")
-        else:
-            print(f"Pasta {transferencias} não encontrada; não copiei.")
-        finais = Path(get_project_root()) / "GRAFICOS FINAIS"  # figuras finais da tese
-        finais.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(caminho, finais / caminho.name)
-        shutil.copy2(pdf, finais / pdf.name)
-        print(f"Copiado para: {finais}")
     plt.close(fig)
 
 
@@ -193,7 +178,7 @@ def main():
                         help="casos que não entram (desenvolvimento e excluídos pelo protocolo)")
     parser.add_argument("--marcar", default="",
                         help="casos desenhados com ponto oco (por omissão nenhum)")
-    parser.add_argument("--tese", action="store_true", help="grava também PDF e copia para Transferências e GRAFICOS FINAIS")
+    parser.add_argument("--tese", action="store_true", help="sem títulos; grava também PDF")
     args = parser.parse_args()
 
     pasta = Path(args.pasta) if args.pasta else _ultima_pasta()

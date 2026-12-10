@@ -98,7 +98,7 @@ def isolar_corpo(volume, limiar_hu=-500, raio_mm=3.0):
     # devolve um volume novo; o original fica intacto
     novo = dict(volume)
     novo["hu"] = hu_limpo
-    return novo, {"raio_px": raio_px, "cubinhos_removidos": removidos}
+    return novo, {"raio_px": raio_px, "voxeis_removidos": removidos}
 
 
 # Verifica se a TC cortou o corpo: de lado (campo de visão) ou nas pontas.

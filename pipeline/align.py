@@ -1,7 +1,7 @@
 """
 alinhamento para a app: da tc (serie de superficie) e do scan (obj) ao resultado de uma receita.
 junta numa so funcao o que os scripts de experiments fazem em passos separados
-(export_ct_surface --sem_mesa -> run_pipeline -> measure_distances), sem metodos novos.
+(isolar o corpo, alinhar, medir as distâncias), sem métodos novos.
 com a zona (pipeline/zone.py), mede tambem so nos pontos do scan dentro da zona (tronco + cabeca).
 """
 import time
@@ -21,7 +21,7 @@ LIMIAR_HU = -500
 
 
 # Tira a pele da TC e guarda-a em STL. Se o STL já existir, lê-o em vez de o calcular.
-# Mesma sequência do export_ct_surface --sem_mesa: isolar_corpo (tira mesa, saco e coisas finas,
+# Isola o corpo na TC: isolar_corpo (tira mesa, saco e coisas finas,
 # enche pulmões e gás) e marching cubes a -500 HU, sem as paredes falsas do campo de visão.
 # Se já houver o volume lido (a zona também precisa dele), passa-se em volume e não se lê outra vez.
 def pele_da_tc(ficheiros_serie, caminho_stl, volume=None):
@@ -75,7 +75,7 @@ def alinhar(receita, malha_tc, scan, zona=None):
         resultado.update({"status": "falha", "avisos": [str(e)], "duracao_s": time.time() - inicio})
         return resultado
 
-    # Distâncias no scan todo, como o measure_distances: o scan alinhado com os vértices
+    # Distâncias no scan todo: o scan alinhado com os vértices
     # repetidos juntos (process=True), para cada ponto contar uma vez
     alinhado = trimesh.Trimesh(aplicar(r["matriz"], scan["vertices"]), scan["faces"], process=True)
     d = distancia_a_superficie(alinhado.vertices, malha_tc.vertices, malha_tc.faces)
@@ -115,10 +115,10 @@ RECEITA_ENCAIXE = "fpfh+trim"
 ENCAIXE_MEDIANA_MAX_MM = 0.5
 ENCAIXE_P95_MAX_MM = 1.0
 # "Encaixou bem": é a mesma superfície, por isso tem de dar muito abaixo da resolução da TC (~1 mm).
-# Caso 2 (5/11): mediana 0,009 mm, P95 0,03 mm; um encaixe errado dá milímetros ou centímetros.
+# Num caso de teste: mediana 0,009 mm, P95 0,03 mm; um encaixe errado dá milímetros ou centímetros.
 
 
-# Encaixa a exportação preenchida do Artec na simples (no caso 2 vinham a 501 mm uma da outra).
+# Encaixa a exportação preenchida do Artec na simples (num caso vinham a 501 mm uma da outra).
 # Devolve a matriz preenchido -> simples e quão bem encaixou (distância de cada ponto do simples
 # à superfície do preenchido já encaixado; devia dar quase zero). aceite = passou os dois limites.
 def encaixar_preenchido(caminho_simples, caminho_preenchido):

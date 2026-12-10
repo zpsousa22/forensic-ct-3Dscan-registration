@@ -1,24 +1,23 @@
 r"""
-Teste (fica em experiments, não entra na app): figura da mediana na zona por caso, separada pelo estado de autópsia.
+Análise (não faz parte da app): figura da mediana na zona por caso, separada pelo estado de autópsia.
 Lê o escolhidas.csv que o results_table.py já gravou (mediana na zona da escolhida de cada caso);
 não lê a BD nem os scans e não mede nada de novo.
 
 O estado de autópsia de cada caso está no conjunto abaixo, copiado da lista de casos;
-se mudar (casos novos até 30/11), atualizar aí.
+se mudar, atualizar aí.
 
 --medida todo: o mesmo, com a mediana do scan todo (corpo inteiro) em vez da zona (caracteristicas_mediana_todo.png).
 
 Figura (caracteristicas_mediana.png): dois grupos (não autopsiados / autopsiados), um ponto por caso com o número do
 caso; traço = mediana das medianas de cada grupo.
 
---tese: sem título, grava também PDF (nome com _tese) e copia PNG e PDF para a pasta Transferências (Downloads).
+--tese: sem título, grava também PDF (nome com _tese).
 
 Uso (na pasta do projeto):
   python -m experiments.plot_caracteristicas_casos [--pasta assets\resultados\<pasta>] [--excluir CASO1,CASO2,CASO7] [--tese]
                                                   [--medida zona|todo]
 """
 import argparse
-import shutil
 from pathlib import Path
 
 import matplotlib
@@ -31,7 +30,7 @@ from experiments.plot_resultados_casos import (AZUL, CINZA, _chave_caso, _gravar
 
 AUTOPSIADOS = {"CASO1", "CASO2", "CASO5", "CASO6", "CASO7", "CASO8", "CASO10", "CASO12", "CASO13",
                "CASO18", "CASO20", "CASO21", "CASO22", "CASO23", "CASO24", "CASO25"}
-# Atualizado a 1/12 pela BD (CASO25 autopsiado, CASO26 não; confere com imc_vs_mediana_dados).
+# Atualizado pela BD (CASO25 autopsiado, CASO26 não; confere com imc_vs_mediana_dados).
 
 
 MEDIDAS = {"zona": ("zona_mediana", "Mediana da distância na zona (mm)", "na zona"),
@@ -81,7 +80,7 @@ def main():
     parser.add_argument("--pasta", help="pasta de assets\\resultados (por defeito a mais recente)")
     parser.add_argument("--excluir", default="CASO1,CASO2,CASO7",
                         help="casos que não entram (desenvolvimento e excluídos pelo protocolo)")
-    parser.add_argument("--tese", action="store_true", help="sem título; grava também PDF e copia para Transferências")
+    parser.add_argument("--tese", action="store_true", help="sem título; grava também PDF")
     parser.add_argument("--medida", choices=["zona", "todo"], default="zona",
                         help="zona (por defeito) ou todo (mediana do scan todo)")
     args = parser.parse_args()
@@ -103,14 +102,6 @@ def main():
     print(f"Pasta: {pasta}")
     print(f"{len(escolhidas)} casos: {', '.join(c for c, _ in escolhidas)}")
     figura_caracteristicas(escolhidas, saida, args.tese, args.medida)
-    if not args.tese:
-        # Também sem --tese: uma cópia do PNG nas Transferências. Com --tese o _gravar já copia.
-        transferencias = Path.home() / "Downloads"
-        if transferencias.is_dir():
-            shutil.copy2(saida, transferencias / saida.name)
-            print(f"Copiado para: {transferencias / saida.name}")
-        else:
-            print(f"Pasta {transferencias} não encontrada; não copiei.")
 
 
 if __name__ == "__main__":
