@@ -8,7 +8,7 @@ import threading
 from crc.operator import insert_operator, get_all_users_basic, get_all_operators, get_or_create_operator_for_user
 from crc.add_asset import copy_folder_to_assets, copy_scan_to_assets, remove_copied_asset
 from crc.protocol_checks import validate_answers, label_for, REJECTION_CHECKS
-from crc.registration import create_model_for_run, get_available_ct_for_registration, get_available_scan_for_registration, run_alignment_batch, get_run_attempts, get_run_summary, get_last_registration_run
+from crc.registration import create_model_for_run, get_available_ct_for_registration, get_available_scan_for_registration, run_alignment_batch, get_run_attempts, get_run_summary, get_last_registration_run, get_run_zone_context, save_manual_zone, reevaluate_run_with_zone
 from crc.users import change_own_password
 from crc.cases import get_all_cases
 from crc.case_detailed import insert_asset_with_media, get_exam_protocol, validate_scan_times
@@ -722,6 +722,61 @@ def open_registration_attempts_popup(parent, registration_run_id, title, session
         gerar_button = ttk.Button(botoes, text="Gerar Modelos 3D em falta", command=gerar_click)
         gerar_button.pack(side="left", padx=6)
 
+    # Zona automática falhou e não há escolha: o perito pode definir a zona à mão
+    if resumo.get("zona_incompleta") and not resumo["escolhida"] and can_edit:
+        def zona_manual_click():
+            def depois_de_gravar():
+                dialog.destroy()
+                if on_model_created:
+                    on_model_created()
+            _open_manual_zone_popup(dialog, registration_run_id, depois_de_gravar)
+        ttk.Button(botoes, text="Definir zona manual", command=zona_manual_click).pack(side="left", padx=6)
+
+    # Zona completa (por ex. a manual) mas sem escolha: reavaliar as tentativas já gravadas, sem alinhar outra vez
+    if resumo.get("zona_completa") and not resumo["escolhida"] and resumo["razao"] and can_edit:
+        caixa_r = queue.Queue()
+
+        def trabalhador_r(operator_id):
+            try:
+                caixa_r.put(reevaluate_run_with_zone(registration_run_id, operator_id, lambda p, t, txt: None))
+            except Exception as e:
+                print("Erro inesperado ao reavaliar:", e)
+                caixa_r.put((False, None, f"Erro inesperado: {e}"))
+
+        def ver_caixa_r():
+            try:
+                ok, res, erro = caixa_r.get_nowait()
+            except queue.Empty:
+                dialog.after(300, ver_caixa_r)
+                return
+            if not ok:
+                estado_var.set("")
+                reavaliar_button.configure(state="normal")
+                fechar_button.configure(state="normal")
+                messagebox.showerror("Reavaliar", erro, parent=dialog)
+                return
+            dialog.destroy()
+            if on_model_created:
+                on_model_created()
+            texto = f"Escolhida: {res['escolhida'] or 'nenhuma'}\n\n{res['razao']}"
+            if res["avisos_modelos_3d"]:
+                texto += "\n\n" + "\n".join(res["avisos_modelos_3d"])
+            messagebox.showinfo("Reavaliar", texto, parent=parent)
+
+        def reavaliar_click():
+            operator_id = get_or_create_operator_for_user(session_user_id)
+            if operator_id is None:
+                messagebox.showerror("Reavaliar", "Não foi possível identificar o operador da sessão.", parent=dialog)
+                return
+            reavaliar_button.configure(state="disabled")
+            fechar_button.configure(state="disabled")
+            estado_var.set("A reavaliar com a zona gravada… (alguns minutos)")
+            threading.Thread(target=trabalhador_r, args=(operator_id,), daemon=True).start()
+            ver_caixa_r()
+
+        reavaliar_button = ttk.Button(botoes, text="Reavaliar com a zona gravada", command=reavaliar_click)
+        reavaliar_button.pack(side="left", padx=6)
+
     attempts = get_run_attempts(registration_run_id)
     if attempts:
         ttk.Button(
@@ -733,6 +788,72 @@ def open_registration_attempts_popup(parent, registration_run_id, title, session
     dialog.bind("<Escape>", lambda _e: dialog.destroy() if str(fechar_button["state"]) != "disabled" else None)
     dialog.protocol("WM_DELETE_WINDOW", lambda: dialog.destroy() if str(fechar_button["state"]) != "disabled" else None)
     # Enquanto se gravam os Modelos 3D a janela não fecha (a thread ainda precisa dela)
+
+
+#Pop-up para definir a zona à mão (zona automática incompleta): z da crista e x dos dois planos, em LPS e mm,
+# lidos na TC (Slicer: x_LPS = -x_RAS). Grava com método "manual"; depois é preciso alinhar outra vez.
+def _open_manual_zone_popup(parent, registration_run_id, on_saved):
+    contexto = get_run_zone_context(registration_run_id)
+    if contexto is None:
+        messagebox.showwarning("Zona manual", "Não foi possível ler a zona deste alinhamento.", parent=parent)
+        return
+
+    dialog = tk.Toplevel(parent)
+    dialog.title("Definir zona manual")
+    dialog.resizable(False, False)
+    dialog.transient(parent)
+    dialog.grab_set()
+
+    frame = ttk.Frame(dialog, padding=14)
+    frame.pack(fill="both", expand=True)
+
+    texto = ("Valores marcados na TC, em LPS e mm (no Slicer, x_LPS = −x_RAS). A zona fica gravada como manual e "
+             "o aviso fica registado. Depois de gravar, reavaliar o alinhamento: a escolha volta a ser calculada com esta zona, sem alinhar outra vez.")
+    ttk.Label(frame, text=texto, wraplength=460, justify="left").grid(row=0, column=0, columnspan=2, sticky="w")
+
+    dicas = []
+    if contexto["meio_x_mm"] is not None and contexto["margem_mm"] is not None:
+        meio, margem = contexto["meio_x_mm"], contexto["margem_mm"]
+        dicas = [f"z entre {contexto['crista_z_min']:.0f} e {contexto['crista_z_max']:.0f}",
+                 f"x < {meio - margem:.0f}  (meio do corpo: x = {meio:.0f})",
+                 f"x > {meio + margem:.0f}  (meio do corpo: x = {meio:.0f})"]
+    campos = []
+    for i, rotulo in enumerate(["Crista ilíaca, z (mm):", "Plano direito, x (mm):", "Plano esquerdo, x (mm):"]):
+        ttk.Label(frame, text=rotulo).grid(row=i + 1, column=0, sticky="w", pady=4, padx=(0, 10))
+        entrada = ttk.Entry(frame, width=12)
+        entrada.grid(row=i + 1, column=1, sticky="w", pady=4)
+        if dicas:
+            ttk.Label(frame, text=dicas[i], foreground="#6b7280").grid(row=i + 1, column=2, sticky="w", padx=(10, 0))
+        campos.append(entrada)
+    campos[0].focus_set()
+
+    def ler(entrada, nome):
+        try:
+            return float(entrada.get().strip().replace(",", "."))
+        except ValueError:
+            messagebox.showwarning("Zona manual", f"Valor inválido em: {nome}.", parent=dialog)
+            return None
+
+    def gravar():
+        z = ler(campos[0], "crista ilíaca")
+        xd = ler(campos[1], "plano direito")
+        xe = ler(campos[2], "plano esquerdo")
+        if None in (z, xd, xe):
+            return
+        ok, mensagem = save_manual_zone(registration_run_id, z, xd, xe)
+        if not ok:
+            messagebox.showwarning("Zona manual", mensagem, parent=dialog)
+            return
+        dialog.destroy()
+        messagebox.showinfo("Zona manual", mensagem + "\n\nAbre o resumo do alinhamento e carrega em \"Reavaliar com a zona gravada\" (não alinha outra vez).",
+                            parent=parent)
+        on_saved()  # só depois da mensagem: fecha a janela do resumo, que é o parent da mensagem
+
+    botoes = ttk.Frame(frame)
+    botoes.grid(row=4, column=0, columnspan=3, pady=(12, 0))
+    ttk.Button(botoes, text="Gravar", command=gravar).pack(side="left", padx=6)
+    ttk.Button(botoes, text="Cancelar", command=dialog.destroy).pack(side="left", padx=6)
+    dialog.bind("<Escape>", lambda _e: dialog.destroy())
 
 
 #Pop-up só de leitura com todas as tentativas (uma por receita) de um alinhamento e as métricas na zona.

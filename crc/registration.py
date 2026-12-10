@@ -6,10 +6,14 @@ from crc.audit import log_audit_event
 from crc.permissions import can
 from crc.add_asset import get_assets_dir, get_project_root
 from pipeline.align import pele_da_tc, alinhar, encaixar_preenchido
+from pipeline.align import _metricas
+from pipeline.distances import distancia_a_superficie
+from pipeline.transforms import aplicar
+from pipeline.zone import na_zona
 from pipeline.pipelines import RECEITAS, PIPELINE_VERSION
 from pipeline.ct_io import listar_series, ler_volume
 from pipeline.scan_io import ler_scan, exportar_scan_alinhado
-from pipeline.zone import calcular_zona
+from pipeline.zone import calcular_zona, MARGEM_PONTA_MEIO, JANELA_CRISTA
 from pipeline.selection import escolher
 from uuid import uuid4
 from config import get_connection
@@ -404,7 +408,8 @@ def get_ct_zone(ct_series_id):
 
 
 # O zone.py descreve o método de cada plano por extenso; na BD fica só o nome curto
-METODOS_PLANO = {"clavícula": "clavicula", "acrómio pela omoplata (A2)": "omoplata"}
+METODOS_PLANO = {"clavícula": "clavicula", "acrómio pela omoplata (A2)": "omoplata", "simetria": "simetria"}
+# "simetria" (19/11): plano espelhado do outro lado; precisa da migração 011.
 
 
 #Função que grava a zona calculada de uma série da TC na ct_zone (uma vez por série).
@@ -443,6 +448,136 @@ def save_ct_zone(ct_series_id, zona):
     finally:
         cursor.close()
         conn.close()
+
+
+# Zona manual (30/11/2026): quando a zona automática falha (por exemplo, braços ligados ao eixo do corpo), o perito
+# marca a crista e os dois planos à mão, na TC, e a zona fica gravada com o método "manual" e uma nota nos avisos.
+# A seguir volta-se a alinhar: o alinhamento usa a zona que já está gravada, e a escolha automática corre com ela.
+# Precisa da migração 012 (a BD só aceita o método "manual" depois dela).
+
+#Função que devolve a zona ligada a um alinhamento, com os limites dos valores aceites, para o pop-up da zona manual.
+# Devolve um dicionário ou None (alinhamento sem zona gravada).
+def get_run_zone_context(registration_run_id):
+    conn = get_connection()
+    if conn is None:
+        return None
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            f"""
+                SELECT z.ct_zone_id, z.complete, z.crest_z_mm, z.right_x_mm, z.left_x_mm,
+                       z.midline_x_mm, z.feet_z_mm, z.head_z_mm, z.warnings, a.case_id
+                FROM `{REGISTRATION_RUN_TABLE}` rr
+                JOIN `{CT_ZONE_TABLE}` z ON z.ct_zone_id = rr.ct_zone_id
+                JOIN `{CT_TABLE}` c ON c.ct_id = rr.ct_id
+                JOIN `{ASSET_TABLE}` a ON a.asset_id = c.asset_id
+                WHERE rr.registration_run_id = %s
+            """,
+            (registration_run_id,),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            return None
+        ct_zone_id, completa, crista, direita, esquerda, meio, pes, cabeca, avisos, case_id = row
+
+        def num(valor):
+            return None if valor is None else float(valor)
+
+        contexto = {"ct_zone_id": ct_zone_id, "completa": bool(completa), "case_id": case_id,
+                    "crista_z_mm": num(crista), "direita_x_mm": num(direita), "esquerda_x_mm": num(esquerda),
+                    "meio_x_mm": num(meio), "pes_z_mm": num(pes), "cabeca_z_mm": num(cabeca),
+                    "avisos": avisos.split("\n") if avisos else [],
+                    "margem_mm": None, "crista_z_min": None, "crista_z_max": None}
+        if None not in (contexto["meio_x_mm"], contexto["pes_z_mm"], contexto["cabeca_z_mm"]):
+            comprimento = contexto["cabeca_z_mm"] - contexto["pes_z_mm"]
+            contexto["margem_mm"] = MARGEM_PONTA_MEIO * comprimento
+            contexto["crista_z_min"] = contexto["pes_z_mm"] + JANELA_CRISTA[0] * comprimento
+            contexto["crista_z_max"] = contexto["pes_z_mm"] + JANELA_CRISTA[1] * comprimento
+        return contexto
+    except Exception as e:
+        print("Erro ao ler a zona do alinhamento:", e)
+        return None
+    finally:
+        cursor.close()
+        conn.close()
+
+
+#Função que grava a zona definida à mão (z da crista e x dos dois planos, em LPS e mm) na ct_zone do alinhamento.
+# Só se a zona automática estiver incompleta. As mesmas verificações da zona automática: plano direito à direita
+# do meio e esquerdo à esquerda, ambos a mais de MARGEM_PONTA_MEIO do comprimento do corpo do meio, e crista
+# entre JANELA_CRISTA do comprimento do corpo. Devolve (True, mensagem) ou (False, mensagem).
+def save_manual_zone(registration_run_id, z_crista, x_direita, x_esquerda):
+    if not can(get_current_role(), "assets_editar"):
+        return False, "Não tens permissão para definir a zona."
+
+    contexto = get_run_zone_context(registration_run_id)
+    if contexto is None:
+        return False, "Não foi possível ler a zona deste alinhamento."
+    if contexto["completa"]:
+        return False, "A zona deste alinhamento já está completa."
+    if contexto["margem_mm"] is None:
+        return False, "A zona automática não tem o meio do corpo nem o comprimento: não dá para validar os valores."
+
+    meio, margem = contexto["meio_x_mm"], contexto["margem_mm"]
+    problemas = []
+    if x_direita > meio - margem:
+        problemas.append(f"o plano direito (x = {x_direita:.1f}) tem de ficar à direita do meio (x = {meio:.1f}) "
+                         f"por mais de {margem:.0f} mm, isto é, x < {meio - margem:.1f}")
+    if x_esquerda < meio + margem:
+        problemas.append(f"o plano esquerdo (x = {x_esquerda:.1f}) tem de ficar à esquerda do meio (x = {meio:.1f}) "
+                         f"por mais de {margem:.0f} mm, isto é, x > {meio + margem:.1f}")
+    if not contexto["crista_z_min"] <= z_crista <= contexto["crista_z_max"]:
+        problemas.append(f"a crista (z = {z_crista:.1f}) tem de ficar entre {JANELA_CRISTA[0]:.0%} e "
+                         f"{JANELA_CRISTA[1]:.0%} do corpo, isto é, z entre {contexto['crista_z_min']:.1f} "
+                         f"e {contexto['crista_z_max']:.1f}")
+    if problemas:
+        return False, "Valores recusados:\n- " + "\n- ".join(problemas)
+
+    def mostrar(valor):
+        return "—" if valor is None else f"{valor:.1f}"
+
+    agora = datetime.now().replace(microsecond=0)
+    nota = (f"Zona definida manualmente a {agora:%d/%m/%Y %H:%M} (valores marcados na TC pelo perito, em LPS, mm): "
+            f"crista z = {z_crista:.1f}, plano direito x = {x_direita:.1f}, plano esquerdo x = {x_esquerda:.1f}. "
+            f"A zona automática estava incompleta (crista z = {mostrar(contexto['crista_z_mm'])}, "
+            f"plano direito x = {mostrar(contexto['direita_x_mm'])}, "
+            f"plano esquerdo x = {mostrar(contexto['esquerda_x_mm'])}); os avisos abaixo são os desse cálculo.")
+    avisos = [nota] + contexto["avisos"]
+
+    conn = get_connection()
+    if conn is None:
+        return False, "Não foi possível ligar à base de dados."
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            f"""
+                UPDATE `{CT_ZONE_TABLE}`
+                SET complete = 1, crest_z_mm = %s, right_x_mm = %s, left_x_mm = %s,
+                    right_method = 'manual', left_method = 'manual', warnings = %s, computed_at = %s
+                WHERE ct_zone_id = %s AND complete = 0
+            """,
+            (round(z_crista, 1), round(x_direita, 1), round(x_esquerda, 1), "\n".join(avisos), agora,
+             contexto["ct_zone_id"]),
+        )
+        if cursor.rowcount != 1:
+            conn.rollback()
+            return False, "Esperava mudar 1 zona e não mudou nenhuma. Não gravei nada."
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        print("Erro ao gravar a zona manual:", e)
+        return False, f"Erro ao gravar a zona manual (a migração 012 já foi corrida?): {e}"
+    finally:
+        cursor.close()
+        conn.close()
+
+    log_audit_event(
+        get_current_user(), contexto["case_id"],
+        f"Zona definida manualmente (ct_zone_id={contexto['ct_zone_id']}): crista z = {z_crista:.1f}, "
+        f"plano direito x = {x_direita:.1f}, plano esquerdo x = {x_esquerda:.1f}",
+    )
+    return True, "Zona manual gravada."
 
 
 #Função que diz, em texto, o que faltou numa zona incompleta (para a razão de não haver escolha)
@@ -820,6 +955,159 @@ def _run_recipes(inputs, receitas, operator_id, report, resumo):
     return True, None
 
 
+#Função que reavalia um alinhamento com a zona que está agora gravada (depois de a zona manual): NÃO alinha outra vez.
+# As matrizes das tentativas já estão na BD e não dependem da zona; refaz só as métricas na zona de cada tentativa,
+# a escolha automática e o Modelo 3D da escolhida. Devolve (True, resumo, None) ou (False, None, mensagem).
+def reevaluate_run_with_zone(registration_run_id, operator_id, report):
+    if not can(get_current_role(), "assets_editar"):
+        return False, None, "Não tens permissão para reavaliar alinhamentos."
+
+    # 1) O alinhamento e as suas tentativas
+    conn = get_connection()
+    if conn is None:
+        return False, None, "Não foi possível ligar à base de dados."
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            f"SELECT ct_id, scan_id, run_uuid, link FROM `{REGISTRATION_RUN_TABLE}` WHERE registration_run_id = %s",
+            (registration_run_id,),
+        )
+        run = cursor.fetchone()
+        if run is None:
+            return False, None, "Este alinhamento já não existe."
+        ct_id, scan_id, run_uuid, run_link = run
+        cursor.execute(
+            f"""
+                SELECT registration_id, recipe, status, transform_matrix, link
+                FROM `{REGISTRATION_TABLE}` WHERE registration_run_id = %s ORDER BY registration_id
+            """,
+            (registration_run_id,),
+        )
+        linhas = cursor.fetchall()
+    except Exception as e:
+        print("Erro ao ler o alinhamento para reavaliar:", e)
+        return False, None, "Erro ao ler o alinhamento."
+    finally:
+        cursor.close()
+        conn.close()
+
+    inputs, erro = get_alignment_inputs(ct_id, scan_id)
+    if erro:
+        return False, None, erro
+    inputs["registration_run_id"] = registration_run_id
+    root = Path(get_project_root())
+    inputs["run_dir"] = str(root / run_link)
+
+    # 2) A zona gravada tem de estar completa; a pele da TC tem de existir (não se lê a TC aqui)
+    report(1, 4, "A ler a zona e a pele da TC…")
+    ct_zone_id, zona = get_ct_zone(inputs["ct_series_id"])
+    if zona is None or not zona["completa"]:
+        return False, None, "A zona deste caso continua incompleta: define a zona manual primeiro."
+    inputs["ct_zone_id"] = ct_zone_id
+    if not Path(inputs["skin_stl"]).exists():
+        return False, None, "Falta o STL da pele da TC: não dá para reavaliar sem alinhar outra vez."
+    malha_tc = pele_da_tc(None, inputs["skin_stl"])
+    try:
+        scan = ler_scan(inputs["scan_obj"])
+    except Exception as e:
+        return False, None, f"Erro ao ler o scan: {e}"
+
+    # 3) As métricas na zona de cada tentativa com sucesso (as mesmas contas do alinhar)
+    tentativas = []
+    novas_metricas = {}
+    for i, (registration_id, receita, estado_bd, matriz, link_json) in enumerate(linhas, start=1):
+        report(1 + 1, 4, f"A medir na zona · {receita} ({i} de {len(linhas)})")
+        motivo = None
+        try:
+            with open(root / link_json, encoding="utf-8") as f:
+                motivo = json.load(f)["resultado"].get("motivo_paragem")
+        except Exception as e:
+            print(f"Não consegui ler o JSON de {receita}:", e)
+        if estado_bd != "sucesso" or matriz is None:
+            tentativas.append({"receita": receita, "registration_id": registration_id, "status": estado_bd,
+                               "motivo_paragem": motivo, "matriz": None, "mediana_mm": None,
+                               "ate2_pct": None, "ate5_pct": None})
+            continue
+        if isinstance(matriz, (bytes, bytearray)):
+            matriz = matriz.decode("utf-8")
+        matriz = np.array(json.loads(matriz) if isinstance(matriz, str) else matriz)
+        alinhado = trimesh.Trimesh(aplicar(matriz, scan["vertices"]), scan["faces"], process=True)
+        d = distancia_a_superficie(alinhado.vertices, malha_tc.vertices, malha_tc.faces)
+        dentro = na_zona(alinhado.vertices, zona)
+        m = _metricas(d[dentro], 100 * float(dentro.mean())) if dentro.any() else None
+        novas_metricas[registration_id] = m
+        tentativas.append({"receita": receita, "registration_id": registration_id,
+                           "status": "sucesso" if m else "sem pontos na zona", "motivo_paragem": motivo,
+                           "matriz": matriz, "mediana_mm": m["mediana_mm"] if m else None,
+                           "ate2_pct": m["ate_2mm_pct"] if m else None,
+                           "ate5_pct": m["ate_5mm_pct"] if m else None})
+
+    # 4) Gravar as métricas da zona (as do scan todo ficam como estão)
+    conn = get_connection()
+    if conn is None:
+        return False, None, "Não foi possível ligar à base de dados."
+    cursor = conn.cursor()
+    try:
+        for registration_id, m in novas_metricas.items():
+            cursor.execute(
+                f"DELETE FROM `{REGISTRATION_METRIC_TABLE}` WHERE registration_id = %s AND zone = 'zona'",
+                (registration_id,),
+            )
+            if m:
+                cursor.execute(
+                    f"""
+                        INSERT INTO `{REGISTRATION_METRIC_TABLE}` (
+                            registration_id, zone, points_pct,
+                            median_mm, rms_mm, p95_mm, max_mm, pct_le_2mm, pct_le_5mm
+                        ) VALUES (%s, 'zona', %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (registration_id, m["pontos_pct"], m["mediana_mm"], m["rms_mm"], m["p95_mm"], m["max_mm"],
+                     m["ate_2mm_pct"], m["ate_5mm_pct"]),
+                )
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        print("Erro ao gravar as métricas da zona:", e)
+        return False, None, "Erro ao gravar as métricas da zona."
+    finally:
+        cursor.close()
+        conn.close()
+
+    # 5) A escolha (o consenso mede-se sobre o scan na posição original, como no alinhamento)
+    report(3, 4, "A escolher a tentativa…")
+    pontos_scan = trimesh.Trimesh(scan["vertices"], scan["faces"], process=True).vertices
+    try:
+        escolha, erro = _select_attempt(inputs, zona, tentativas, pontos_scan)
+    except Exception as e:
+        print("Erro inesperado na escolha:", e)
+        return False, None, f"Erro inesperado na escolha da tentativa: {e}"
+    if erro:
+        return False, None, erro
+    resumo = {"escolhida": escolha["escolhida"], "razao": escolha["razao"], "ha_consenso": escolha["ha_consenso"],
+              "modelos_3d": [], "avisos_modelos_3d": []}
+
+    # 6) O Modelo 3D da escolhida (se falhar, a escolha fica na mesma: gera-se depois no resumo)
+    if escolha["escolhida"]:
+        report(4, 4, "A gravar os Modelos 3D…")
+        escolhida = next(t for t in tentativas if t["receita"] == escolha["escolhida"])
+        try:
+            feitos, avisos = _make_models(
+                inputs["run_dir"], inputs["scan_obj"], inputs["scan_obj_filled"], escolhida["matriz"],
+                escolhida["registration_id"], operator_id, inputs["case_id"], inputs["process_number"],
+                run_uuid[:8], {},
+            )
+        except Exception as e:
+            print("Erro ao gravar os Modelos 3D:", e)
+            feitos, avisos = [], [f"Erro ao gravar os Modelos 3D: {e}"]
+        resumo["modelos_3d"], resumo["avisos_modelos_3d"] = feitos, avisos
+
+    log_audit_event(
+        get_current_user(), inputs["case_id"],
+        f"Alinhamento {run_uuid[:8]} reavaliado com a zona manual; escolhida: {escolha['escolhida'] or 'nenhuma'}",
+    )
+    return True, resumo, None
+
+
 #Função que faz UM alinhamento (o que o botão "Alinhar" faz): cria o alinhamento na registration_run,
 # corre todas as receitas (cada uma é uma tentativa na registration) e no fim fecha o alinhamento
 # e regista um só evento no audit.
@@ -944,7 +1232,7 @@ def get_run_summary(registration_run_id):
     try:
         cursor.execute(
             f"""
-                SELECT rr.selection_reason, rr.has_consensus, z.warnings, rr.link, s.link_filled
+                SELECT rr.selection_reason, rr.has_consensus, z.warnings, rr.link, s.link_filled, z.complete
                 FROM `{REGISTRATION_RUN_TABLE}` rr
                 LEFT JOIN `{CT_ZONE_TABLE}` z ON z.ct_zone_id = rr.ct_zone_id
                 LEFT JOIN `{SCAN_TABLE}` s ON s.scan_id = rr.scan_id
@@ -955,7 +1243,7 @@ def get_run_summary(registration_run_id):
         row = cursor.fetchone()
         if row is None:
             return None
-        razao, consenso, avisos_zona, run_link, scan_link_filled = row
+        razao, consenso, avisos_zona, run_link, scan_link_filled, zona_completa = row
 
         cursor.execute(
             f"""
@@ -972,7 +1260,10 @@ def get_run_summary(registration_run_id):
 
         avisos = avisos_zona.split("\n") if avisos_zona else []
         resumo = {"razao": razao, "consenso": consenso, "escolhida": None, "mediana_mm": None,
-                  "ate2_pct": None, "ate5_pct": None, "avisos": avisos, "modelos_3d": [], "faltam_modelos": False}
+                  "ate2_pct": None, "ate5_pct": None, "avisos": avisos, "modelos_3d": [], "faltam_modelos": False,
+                  "zona_incompleta": zona_completa is not None and not zona_completa,
+                  "zona_completa": bool(zona_completa)}
+        # zona_incompleta: o botão "Definir zona manual" só aparece quando a zona automática falhou
         if escolhida is not None:
             receita, avisos_tentativa, mediana, ate2, ate5, registration_id = escolhida
             resumo.update({"escolhida": receita, "mediana_mm": mediana, "ate2_pct": ate2, "ate5_pct": ate5})

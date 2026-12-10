@@ -20,6 +20,15 @@ ombros (JANELA_OMBRO). sem numeros novos. testado com experiments/zone_v2_check.
 (caso1, caso 2, caso3 a caso7 iguais). ver claude/Zona_v2_Plano.md.
 correcao (12/11): no caso10 (autopsiado) o esterno ficou com a ponta 39 mm do lado certo e passou; a ponta
 passa a ter de estar do lado certo por mais de MARGEM_PONTA_MEIO (5 % do corpo). so o caso10 muda.
+correcao (19/11): as mesmas verificacoes (lado certo por mais de 5 % e altura dos ombros) passam a valer
+tambem para o ponto do A2 (omoplata). no caso14 o A2 esquerdo dava um ponto a meio do peito. se o A2 chumbar,
+o plano desse lado fica nao encontrado (zona incompleta, sem escolha).
+regras finais (decididas pelo ze a 19/11, continua a ser a "v2"; testadas com experiments/zone_final_check.py):
+  planos sagitais, de cada lado: 1) clavicula (A); 2) A2 (omoplata) com as verificacoes acima;
+                                 3) simetria: o plano do outro lado (A ou A2) espelhado pelo meio do corpo.
+  corte axial: 1) crista iliaca; 2) reserva: 62 % do comprimento do corpo (CRISTA_RESERVA).
+  as duas reservas deixam sempre aviso. so mudaram o caso6 e o caso14 (plano por simetria) e o caso15
+  (crista pela reserva, mas continua incompleta: os dois A2 chumbam e nao ha lado bom para espelhar).
 """
 import numpy as np
 from scipy import ndimage
@@ -467,6 +476,23 @@ def encontrar_acromios(volume, rotulos, tabela, meio_x):
         a2 = acromio_pela_omoplata(volume, mascara, omoplata["caixa"], meio_x, comprimento)
         if a2 is None:
             continue
+        lado_mm = (meio_x - a2["x_mm"]) if lado == "direita" else (a2["x_mm"] - meio_x)
+        fracao_a2 = (a2["ponta_dentro"][2] - z_pes) / comprimento
+        margem_mm = MARGEM_PONTA_MEIO * comprimento
+        problemas_a2 = []
+        if lado_mm <= 0:
+            problemas_a2.append(f"ponto do lado errado ({a2['x_mm'] - meio_x:+.0f} mm do meio)")
+        elif lado_mm <= margem_mm:
+            problemas_a2.append(f"ponto só {lado_mm:.0f} mm do lado certo (mínimo {margem_mm:.0f} mm)")
+        if not JANELA_OMBRO[0] <= fracao_a2 <= JANELA_OMBRO[1]:
+            problemas_a2.append(f"ponto fora da altura dos ombros ({fracao_a2:.0%})")
+        lados[lado]["a2_rejeitado"] = {**a2, "problemas": problemas_a2} if problemas_a2 else None
+        if problemas_a2:
+            avisos.append(f"À {lado}: o A2 também não serve ({'; '.join(problemas_a2)}): plano não encontrado.")
+            continue
+        # Correção (19/11): as mesmas verificações da clavícula (lado certo por mais de MARGEM_PONTA_MEIO e
+        # altura dos ombros) aplicam-se ao ponto do A2. CASO14: o A2 esquerdo deu um ponto a meio do peito,
+        # ~50 mm do meio, e era aceite sem verificação.
         lados[lado].update({"metodo_plano": "acrómio pela omoplata (A2)", "omoplata": omoplata, "a2": a2,
                             "valida": True, "peca": omoplata})
         lados[lado]["info"] = {**lados[lado]["info"], "x_mm": a2["x_mm"]}
@@ -534,10 +560,36 @@ def avisos_metal(zonas):
 
 VERSAO_ZONA = "v2"
 # v1 (5/11) -> v2 (9/11): verificação do lado e da altura da ponta da clavícula (ver encontrar_acromios).
+# Correções sem mudar a versão (com o acordo do orientador): margem de 5 % (12/11), verificação do A2 e
+# as duas reservas abaixo (19/11).
+
+CRISTA_RESERVA = 0.62
+# Reserva (19/11) se a crista não for encontrada (próteses da anca: CASO15): 62 % do comprimento do corpo.
+# Desenvolvimento: crista a 61,7-62,8 %; casos de teste: 60,4-64,4 % (a reserva fica a -43 a +29 mm da crista).
+
+METODO_SIMETRIA = "simetria"
+# Reserva (19/11) de um plano sagital quando a clavícula e o A2 falham desse lado: o plano do outro lado
+# (clavícula ou A2, nunca outro plano por simetria) espelhado pelo meio do corpo. Nos casos em que os dois
+# lados existem, o espelho fica a 14 mm do plano real (mediana; pior ±31 mm).
+
+
+def _reservas(zona):
+    """As duas reservas (19/11), sempre com aviso: plano por simetria e crista pelos 62 %."""
+    for lado, outro in (("direita", "esquerda"), ("esquerda", "direita")):
+        x_outro = zona[f"x_{outro}_mm"]
+        if zona[f"x_{lado}_mm"] is None and x_outro is not None and zona[f"metodo_{outro}"] != METODO_SIMETRIA:
+            zona[f"x_{lado}_mm"] = 2 * zona["meio_x_mm"] - x_outro
+            zona[f"metodo_{lado}"] = METODO_SIMETRIA
+            zona["avisos"].append(f"À {lado}: plano por simetria (espelho do plano da {outro} pelo meio do corpo, "
+                                  f"x = {zona[f'x_{lado}_mm']:.0f}).")
+    if zona["z_crista_mm"] is None:
+        zona["z_crista_mm"] = zona["z_pes_mm"] + CRISTA_RESERVA * (zona["z_cabeca_mm"] - zona["z_pes_mm"])
+        zona["avisos"].append(f"Crista pela reserva: {CRISTA_RESERVA:.0%} do comprimento do corpo "
+                              f"(z = {zona['z_crista_mm']:.0f}).")
 
 
 def calcular_zona(volume):
-    """Os cortes da zona v1 a partir da TC (uma vez por TC; iguais para as 9 tentativas).
+    """Os cortes da zona v2 a partir da TC (uma vez por TC; iguais para as 9 tentativas).
     Devolve um resumo pequeno (só números e texto, pronto a gravar em JSON)."""
     from pipeline.surface import isolar_corpo
     sem_mesa, _ = isolar_corpo(volume, limiar_hu=-500)
@@ -559,6 +611,7 @@ def calcular_zona(volume):
         "avisos": crista["avisos"] + acromio["avisos"] + avisos_metal(encontrar_metal(sem_mesa, tabela)),
         # Metal na bacia ou nos ombros: só aviso (a zona não muda), para se confirmar a crista e o acrómio.
     }
+    _reservas(zona)
     zona["completa"] = None not in (zona["z_crista_mm"], zona["x_direita_mm"], zona["x_esquerda_mm"])
     if not zona["completa"]:
         zona["avisos"].append("Zona incompleta: falta pelo menos um corte; não se avalia na zona.")
