@@ -1,0 +1,10 @@
+bcrypt==5.0.0
+matplotlib==3.11.2
+mysql-connector-python==9.3.0
+numpy==2.5.3
+open3d==0.20.0
+pydicom==3.0.2
+python-dotenv==1.2.3
+scikit-image==0.26.0
+scipy==1.18.1
+trimesh==5.1.0
