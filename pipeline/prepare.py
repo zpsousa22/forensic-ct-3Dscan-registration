@@ -4,7 +4,6 @@ preparacao comum das duas peles (tc e scan) antes de alinhar
 regra: o que se faz a uma faz-se a outra, com os mesmos parametros.
 """
 import numpy as np
-import trimesh
 import open3d as o3d
 from scipy.spatial import cKDTree # permite procurar vizinhos mais proximos de cada ponto, rapido
 
@@ -49,11 +48,7 @@ def calcular_normais(pontos, voxel_mm, malha_vertices, malha_normais):
     # negativo se estão ao contrário. Onde é negativo, multiplica por -1 (vira).
 
 
-def fracao_para_fora(pontos, normais):
-    """Que fração das normais aponta para longe do centro do corpo (verificação)."""
-    centro = pontos.mean(axis=0)
-    para_fora = ((pontos - centro) * normais).sum(axis=1) > 0
-    return float(para_fora.mean())
+
 
 def calcular_curvatura(pontos, k=30):
     """Curvatura por PCA local: espalhamento na direção da normal / espalhamento total.
@@ -83,10 +78,6 @@ def calcular_curvatura(pontos, k=30):
     # O menor (direção da normal) a dividir pela soma.
     # O raio típico = distância mediana ao 30º vizinho.
 
-def tamanhos_das_pecas(malha):
-    """Nº de triângulos de cada peça separada da malha, da maior para a menor."""
-    etiquetas = trimesh.graph.connected_component_labels(malha.face_adjacency, node_count=len(malha.faces))
-    return np.sort(np.bincount(etiquetas))[::-1]
     # face_adjacency = que triângulos partilham uma aresta.
     # connected_component_labels dá o mesmo número a todos os triângulos
     # que estão ligados (direta ou indiretamente) = a mesma peça.

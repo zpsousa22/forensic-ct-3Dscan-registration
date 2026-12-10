@@ -22,8 +22,7 @@ class FicheiroEmFalta(ErroAlinhamento):
 class MalhaInvalida(ErroAlinhamento):
     """O ficheiro existe mas o conteúdo não serve (MTL vazio, sem textura...)."""
 
-class UnidadesImpossiveis(ErroAlinhamento):
-    """O tamanho do scan não encaixa em nenhuma unidade plausível (mm, cm, m)."""
+
 
 class EspacamentoNaoUniforme(ErroAlinhamento):
     """A distância entre cortes da TC não é constante (corte em falta, duplicado...)."""

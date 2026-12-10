@@ -346,60 +346,6 @@ def _insert_ct_series(cursor, ct_id, resumo, surface_uid):
         valores = (ct_id,) + tuple(s[c] for c in _SERIES_COLUMNS) + (1 if s["series_uid"] == surface_uid else 0,)
         cursor.execute(f"INSERT INTO `{CT_SERIES_TABLE}` ({nomes}) VALUES ({marcadores})", valores)
 
-#Função que lê e grava as séries de uma TC que já estava registada (ex.: as que entraram antes
-# da migração 003). Recebe o asset_id da TC. Não faz nada se essa TC já tiver séries gravadas.
-def fill_ct_series(asset_id):
-    if not can(get_current_role(), "assets_editar"):
-        return False, "Não tens permissão para alterar exames."
-
-    conn = get_connection()
-    if conn is None:
-        return False, "Não foi possível ligar à base de dados."
-
-    cursor = conn.cursor()
-    try:
-        cursor.execute(
-            f"""
-                SELECT c.ct_id, c.link, a.case_id
-                FROM `{CT_TABLE}` c
-                INNER JOIN `{ASSET_TABLE}` a ON a.asset_id = c.asset_id
-                WHERE c.asset_id = %s
-            """,
-            (asset_id,),
-        )
-        row = cursor.fetchone()
-        if row is None:
-            return False, "Não existe nenhuma TC com esse asset_id."
-        ct_id, link, case_id = row
-
-        cursor.execute(f"SELECT COUNT(*) FROM `{CT_SERIES_TABLE}` WHERE ct_id = %s", (ct_id,))
-        if cursor.fetchone()[0] > 0:
-            return False, "Esta TC já tem séries gravadas."
-
-        series, surface_uid, aviso = _read_ct_series(link)
-        if not series:
-            return False, aviso or "Não foram encontradas séries na pasta."
-
-        _insert_ct_series(cursor, ct_id, series, surface_uid)
-        conn.commit()
-
-        superficie = next((s["description"] for s in series if s["series_uid"] == surface_uid), None)
-        log_audit_event(
-            get_current_user(), case_id,
-            f"Séries da TC lidas ({len(series)}) — série de superfície: {superficie or 'nenhuma'}",
-            asset_id=asset_id,
-        )
-        if aviso:
-            log_audit_event(get_current_user(), case_id, f"Aviso nas séries da TC: {aviso}", asset_id=asset_id)
-        return True, f"{len(series)} séries gravadas; superfície: {superficie or 'nenhuma'}"
-    except Exception as e:
-        conn.rollback()
-        print("Erro ao gravar as séries da TC:", e)
-        return False, "Erro ao gravar as séries da TC."
-    finally:
-        cursor.close()
-        conn.close()
-
 #Função que valida as horas e o n.º de passagens do scan (texto vindo do formulário).
 # Devolve (True, None, valores) ou (False, mensagem, None).
 # "valores" já vem pronto para a BD: {"scan_start_time", "scan_end_time", "n_passes"}.

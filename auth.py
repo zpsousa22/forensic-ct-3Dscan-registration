@@ -25,9 +25,7 @@ def get_current_user():
 def get_current_role():
     return current_user_role
 
-# Função que devolve o status do utilizador atualmente autenticado
-def get_current_status():
-    return current_user_status
+
 
 def auth(user_id, password):
     try:
