@@ -1,14 +1,13 @@
 """
-icp generalizado (gicp, segal et al. 2009): o calculo do passo (o ciclo esta no fine_base.py)
+ICP generalizado (GICP, Segal et al. 2009): o cálculo do passo (o ciclo está no fine_base.py).
 
-cada ponto (do scan e da tc) e uma "panqueca": achatada na direcao da normal
-(espessura EPS) e larga ao longo da pele (1). em cada par juntam-se as duas
-panquecas; a direcao em que ambas sao finas e a que pesa - escorregar ao longo
-da pele quase nao custa. onde a pele e curva, as panquecas de cada lado nao
-estao alinhadas e o par puxa em mais direcoes (mais parecido com o ponto-a-ponto).
+Cada ponto (do scan e da TC) é uma "panqueca": achatada na direção da normal (espessura EPS) e larga ao longo
+da pele (1). Em cada par juntam-se as duas panquecas; a direção em que ambas são finas é a que pesa, por isso
+escorregar ao longo da pele quase não custa. Onde a pele é curva, as panquecas de cada lado não estão
+alinhadas e o par puxa em mais direções (mais parecido com o ponto-a-ponto).
 
-como no ponto-a-plano: finge-se que a rotacao do passo e pequena e resolve-se
-uma conta de 6 numeros; o ciclo do icp repete ate parar.
+Como no ponto-a-plano, finge-se que a rotação do passo é pequena e resolve-se uma conta de 6 números;
+o ciclo do ICP repete até parar.
 """
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -16,14 +15,14 @@ from scipy.spatial.transform import Rotation
 EPS = 1e-3  # espessura da panqueca na direção da normal (valor do artigo de Segal)
 
 
+# Uma matriz de covariância 3x3 por ponto: achatada (eps) na direção da normal, 1 nas outras duas.
 def covariancias(normais, eps=EPS):
-    """Uma matriz de covariância 3x3 por ponto: achatada (eps) na direção da normal, 1 nas outras duas."""
     nn = normais[:, :, None] * normais[:, None, :]
     return np.eye(3)[None] - (1 - eps) * nn
 
 
+# Devolve a matriz 4x4 que melhor encaixa as panquecas da origem nas do destino.
 def resolver_gicp(origem, destino, normais_destino, normais_origem):
-    """Devolve a matriz 4x4 que melhor encaixa as panquecas da origem nas do destino."""
     centro = origem.mean(axis=0)
     p = origem - centro
     q = destino - centro

@@ -1,67 +1,66 @@
 """
-zona de avaliacao v2 (tema b; v1 congelada a 5/11, v2 a 9/11): os cortes que dizem que pontos do scan entram na avaliacao.
+Zona de avaliação v2 (tema B; v1 congelada a 5/11, v2 a 9/11): os cortes que dizem que pontos do scan entram
+na avaliação.
 
-os cortes calculam-se so a partir da tc (uma vez por caso), nunca a partir de um alinhamento,
-por isso sao iguais para as 9 tentativas.
+Os cortes calculam-se só a partir da TC (uma vez por caso), nunca a partir de um alinhamento, por isso são
+iguais para as 9 tentativas. Crista ilíaca (corte axial de baixo; fica o que está acima): congelada a 4/11.
+Acrómio (cortes sagitais dos braços): em teste. Metal (próteses): só aviso.
+Zona completa: calcular_zona (uma vez por TC) e na_zona (que pontos do scan alinhado ficam dentro).
 
-crista iliaca (corte axial de baixo; fica o que esta acima) - congelada a 4/11.
-acromio (cortes sagitais dos bracos) - em teste. metal (proteses) - so aviso.
-zona completa: calcular_zona (uma vez por tc) e na_zona (que pontos do scan alinhado ficam dentro).
+História: a 1.ª versão (4/11) procurava o osso da anca como peça separada. Falhou no caso 1: a 200 HU a bacia
+sai colada aos fémures e ao sacro (articulações estreitas num cadáver idoso) e a regra escolheu a caixa torácica.
+A 2.ª versão usava a largura do esqueleto corte a corte em mm fixos (75 mm); esta usa a mesma largura, mas
+relativa à bacia e ao comprimento do próprio corpo.
 
-historia: a 1a versao (4/11) procurava o osso da anca como peca separada. falhou no caso1:
-a 200 hu a bacia sai colada aos femures e ao sacro (articulacoes estreitas num cadaver idoso)
-e a regra escolheu a caixa toracica. a 2a versao usava a largura do esqueleto corte a corte
-em mm fixos (75 mm); esta usa a mesma largura, mas relativa a bacia e ao comprimento do proprio corpo.
+v2 (9/11): no caso 8 (autopsiado) o corpo do esterno, serrado e solto, passou como clavícula direita (barra com
+o comprimento certo, junto ao meio, 1.ª da fila); o plano ficou do lado esquerdo, a meio do tórax. A v2 junta
+2 verificações à ponta de fora de cada peça candidata: do lado certo do meio e à altura dos ombros
+(JANELA_OMBRO). Sem números novos. Testado nos casos já feitos: só o caso 8 muda (caso 1, caso 2 e casos 3 a 7 iguais).
+Correção (12/11): no caso 10 (autopsiado) o esterno ficou com a ponta 39 mm do lado certo e passou; a ponta passa
+a ter de estar do lado certo por mais de MARGEM_PONTA_MEIO (5 % do corpo). Só o caso 10 muda.
+Correção (19/11): as mesmas verificações (lado certo por mais de 5 % e altura dos ombros) passam a valer também
+para o ponto do A2 (omoplata). No caso 14 o A2 esquerdo dava um ponto a meio do peito. Se o A2 chumbar, o plano
+desse lado fica não encontrado (zona incompleta, sem escolha).
 
-v2 (9/11): no caso8 (autopsiado) o corpo do esterno, serrado e solto, passou como clavicula direita (barra
-com o comprimento certo, junto ao meio -> 1a da fila); o plano ficou do lado esquerdo, a meio do torax.
-a v2 junta 2 verificacoes a ponta de fora de cada peca candidata: do lado certo do meio e a altura dos
-ombros (JANELA_OMBRO). sem numeros novos. testado com experiments/zone_v2_check.py: so o caso8 muda
-(caso1, caso 2, caso3 a caso7 iguais). ver claude/Zona_v2_Plano.md.
-correcao (12/11): no caso10 (autopsiado) o esterno ficou com a ponta 39 mm do lado certo e passou; a ponta
-passa a ter de estar do lado certo por mais de MARGEM_PONTA_MEIO (5 % do corpo). so o caso10 muda.
-correcao (19/11): as mesmas verificacoes (lado certo por mais de 5 % e altura dos ombros) passam a valer
-tambem para o ponto do A2 (omoplata). no caso14 o A2 esquerdo dava um ponto a meio do peito. se o A2 chumbar,
-o plano desse lado fica nao encontrado (zona incompleta, sem escolha).
-regras finais (decididas pelo ze a 19/11, continua a ser a "v2"; testadas com experiments/zone_final_check.py):
-  planos sagitais, de cada lado: 1) clavicula (A); 2) A2 (omoplata) com as verificacoes acima;
+Regras finais (decididas pelo Zé a 19/11, continua a ser a "v2"):
+  planos sagitais, de cada lado: 1) clavícula (A); 2) A2 (omoplata) com as verificações acima;
                                  3) simetria: o plano do outro lado (A ou A2) espelhado pelo meio do corpo.
-  corte axial: 1) crista iliaca; 2) reserva: 62 % do comprimento do corpo (CRISTA_RESERVA).
-  as duas reservas deixam sempre aviso. so mudaram o caso6 e o caso14 (plano por simetria) e o caso15
-  (crista pela reserva, mas continua incompleta: os dois A2 chumbam e nao ha lado bom para espelhar).
+  corte axial: 1) crista ilíaca; 2) reserva: 62 % do comprimento do corpo (CRISTA_RESERVA).
+  As duas reservas deixam sempre aviso. Só mudaram o caso 6 e o caso 14 (plano por simetria) e o caso 15
+  (crista pela reserva, mas continua incompleta: os dois A2 chumbam e não há lado bom para espelhar).
 """
 import numpy as np
 from scipy import ndimage
 
-LIMIAR_OSSO_HU = 200
 # Osso = acima de 200 HU. A crista de um cadáver idoso é osso fino e poroso: um limiar alto parte-a aos bocados.
+LIMIAR_OSSO_HU = 200
 
 # Tudo relativo ao corpo (princípio 2a): proporções do comprimento do corpo e da largura da própria bacia.
 # Só a cintura mínima fica em mm, porque é tolerância de medição (~10 cortes), não tamanho do corpo.
 
-JANELA_ANCA = (0.50, 0.55)
 # Fração do comprimento do corpo (0 = pés, 1 = topo do crânio) onde se mede a largura de referência da bacia.
 # A anca fica a ~50 % da altura e a crista a ~60 %: entre 50 e 55 % estamos sempre na bacia/anca.
+JANELA_ANCA = (0.50, 0.55)
 
-JANELA_CRISTA = (0.50, 0.70)
 # A crista só se procura aqui; costelas e ombros (acima de 70 %) nunca podem ser escolhidos.
 # CASO1 e caso 2: crista a ~62 %.
+JANELA_CRISTA = (0.50, 0.70)
 
-FRACAO_LARGO = 0.55
 # Um corte é "largo" de um lado se o osso vai a mais de 55 % da largura de referência da bacia desse lado.
 # Congelado a 4/11 com os 3 casos de desenvolvimento (TESTE008, CASO1, caso 2): pior coluna lombar 0,45,
 # pior bacia acima da anca 0,67 -> 0,55 fica a meio (folga ~0,10 e ~0,12). Não se mexe mais.
+FRACAO_LARGO = 0.55
 
-CINTURA_MIN_MM = 10
 # A crista é o último corte largo antes de pelo menos 10 mm seguidos de coluna estreita.
+CINTURA_MIN_MM = 10
 
-N_PECAS_TABELA = 15
 # Quantas das maiores peças de osso se descrevem (as outras são grãos e ossos pequenos).
+N_PECAS_TABELA = 15
 
 
+# Converte (corte, linha, coluna) do volume em coordenadas do doente (LPS, mm).
+# Mesma conta do extrair_pele (surface.py). Aceita números ou listas de índices (um ponto por linha).
 def indice_para_lps(volume, k, linha, coluna):
-    """Converte (corte, linha, coluna) do volume em coordenadas do doente (LPS, mm).
-    Mesma conta do extrair_pele (surface.py). Aceita números ou listas de índices (um ponto por linha)."""
     dz, dy, dx = volume["espacamento_mm"]
     orientacao = np.array(volume["orientacao"])
     dir_linhas, dir_colunas = orientacao[:3], orientacao[3:]
@@ -73,10 +72,10 @@ def indice_para_lps(volume, k, linha, coluna):
             + k * dz * normal)
 
 
+# Parte o osso em peças 3D separadas e descreve as maiores.
+# Devolve (rotulos, tabela, meio_x): rotulos = número da peça em cada cubinho (0 = não é osso);
+# tabela = uma linha por peça, da maior para a menor; meio_x = x do meio do corpo (LPS, mm).
 def pecas_de_osso(volume, limiar_osso_hu=LIMIAR_OSSO_HU, n_pecas=N_PECAS_TABELA):
-    """Parte o osso em peças 3D separadas e descreve as maiores.
-    Devolve (rotulos, tabela, meio_x): rotulos = número da peça em cada cubinho (0 = não é osso);
-    tabela = uma linha por peça, da maior para a menor; meio_x = x do meio do corpo (LPS, mm)."""
     dz, dy, dx = volume["espacamento_mm"]
     osso = volume["hu"] > limiar_osso_hu
     rotulos, _ = ndimage.label(osso)
@@ -126,10 +125,10 @@ def pecas_de_osso(volume, limiar_osso_hu=LIMIAR_OSSO_HU, n_pecas=N_PECAS_TABELA)
     return rotulos, tabela, meio_x
 
 
+# x do meio do corpo (LPS, mm) = mediana do x da peça do eixo (coluna + bacia + fémures + crânio).
+# Só a peça do eixo, que é simétrica: a mesa e os braços (às vezes cortados pelo campo de visão)
+# puxavam o meio para um dos lados (TESTE008: a coluna lombar ficava quase toda à direita do meio).
 def _meio_do_corpo_x(volume, rotulos, peca_eixo):
-    """x do meio do corpo (LPS, mm) = mediana do x da peça do eixo (coluna + bacia + fémures + crânio).
-    Só a peça do eixo, que é simétrica: a mesa e os braços (às vezes cortados pelo campo de visão)
-    puxavam o meio para um dos lados (TESTE008: a coluna lombar ficava quase toda à direita do meio)."""
     pesos = np.zeros(rotulos.shape[2], dtype=np.int64)
     for k in range(rotulos.shape[0]):
         pesos += (rotulos[k] == peca_eixo).sum(axis=0)
@@ -138,9 +137,9 @@ def _meio_do_corpo_x(volume, rotulos, peca_eixo):
     return float(indice_para_lps(volume, 0, 0, mediana_col)[0, 0])
 
 
+# Em cada corte, até onde vai o osso da peça para cada lado do meio do corpo.
+# Devolve (z, esquerda, direita) em mm, com z a subir (dos pés para a cabeça); 0 onde não há osso.
 def perfil_largura(volume, rotulos, peca, meio_x):
-    """Em cada corte, até onde vai o osso da peça para cada lado do meio do corpo.
-    Devolve (z, esquerda, direita) em mm, com z a subir (dos pés para a cabeça); 0 onde não há osso."""
     colunas = np.zeros(rotulos.shape[::2], dtype=bool)
     for k in range(rotulos.shape[0]):
         colunas[k] = (rotulos[k] == peca).any(axis=0)
@@ -162,14 +161,14 @@ def perfil_largura(volume, rotulos, peca, meio_x):
     return z[ordem], esquerda[ordem], direita[ordem]
 
 
+# z dos pés e do topo do crânio (LPS, mm). Crânio = topo da peça do eixo; pés = osso mais baixo das peças grandes.
+# Se a mesa passar dos pés, o comprimento fica um pouco maior (margem da TC, poucos %).
 def comprimento_do_corpo(tabela):
-    """z dos pés e do topo do crânio (LPS, mm). Crânio = topo da peça do eixo; pés = osso mais baixo das peças grandes.
-    Se a mesa passar dos pés, o comprimento fica um pouco maior (margem da TC, poucos %)."""
     return min(l["z_baixo_mm"] for l in tabela), tabela[0]["z_topo_mm"]
 
 
+# Índice da crista de um lado (último corte largo antes da cintura) e a largura de referência; None se não houver.
 def _crista_de_um_lado(fracao, meia, dz, fracao_largo):
-    """Índice da crista de um lado (último corte largo antes da cintura) e a largura de referência; None se não houver."""
     na_anca = (fracao >= JANELA_ANCA[0]) & (fracao <= JANELA_ANCA[1])
     referencia = float(np.median(meia[na_anca])) if na_anca.any() else 0.0
     if referencia <= 0:
@@ -192,15 +191,15 @@ def _crista_de_um_lado(fracao, meia, dz, fracao_largo):
     return None, referencia
 
 
+# Topo da crista ilíaca pela largura do esqueleto do eixo do corpo, corte a corte, tudo relativo ao corpo.
+#
+# 1. peça do eixo = a maior peça de osso (coluna + bacia + fémures colados)
+# 2. em cada corte, até onde vai o osso para cada lado do meio
+# 3. de cada lado: referência = largura mediana entre 50 e 55 % do comprimento do corpo (bacia);
+#    a subir dos 50 aos 70 %, a crista = último corte com mais de 60 % da referência antes da coluna lombar estreita
+# 4. z do corte = a crista mais alta das duas (tira mais, para nenhum bocado da bacia ou do pano entrar)
+# Não inventa: se não encontrar, encontrada = False com o motivo.
 def encontrar_crista_iliaca(volume, rotulos, tabela, meio_x, fracao_largo=FRACAO_LARGO):
-    """Topo da crista ilíaca pela largura do esqueleto do eixo do corpo, corte a corte, tudo relativo ao corpo.
-
-    1. peça do eixo = a maior peça de osso (coluna + bacia + fémures colados)
-    2. em cada corte, até onde vai o osso para cada lado do meio
-    3. de cada lado: referência = largura mediana entre 50 e 55 % do comprimento do corpo (bacia);
-       a subir dos 50 aos 70 %, a crista = último corte com mais de 60 % da referência antes da coluna lombar estreita
-    4. z do corte = a crista mais alta das duas (tira mais, para nenhum bocado da bacia ou do pano entrar)
-    Não inventa: se não encontrar, encontrada = False com o motivo."""
     avisos = []
     eixo = tabela[0]
     if not eixo["atravessa_meio"]:
@@ -253,61 +252,61 @@ def encontrar_crista_iliaca(volume, rotulos, tabela, meio_x, fracao_largo=FRACAO
 # articulação acromioclavicular. Não come osso nenhum.
 # A ponta de fora da clavícula = articulação acromioclavicular = bordo de dentro do acrómio.
 
-JANELA_OMBRO = (0.75, 0.95)
 # Fração do comprimento do corpo onde tem de estar o topo da peça do braço (ombro).
+JANELA_OMBRO = (0.75, 0.95)
 
-FONTE_CLAVICULA = 0.005
 # Fonte 1 = osso da peça a menos de 0,5 % do comprimento do corpo (~9 mm) do ponto mais perto do meio.
+FONTE_CLAVICULA = 0.005
 
-FONTE_RESTO = 0.03
 # Fonte 2 = osso da peça mais de 3 % do comprimento do corpo (~50 mm) abaixo da ponta de dentro da clavícula.
 # A clavícula sobe para fora (nunca desce tanto), a omoplata e o úmero descem muito mais.
+FONTE_RESTO = 0.03
 
-RECORTE_ABAIXO = 0.08
 # Só se trabalha na parte de cima da peça: até 8 % do comprimento do corpo (~140 mm) abaixo da ponta de dentro.
+RECORTE_ABAIXO = 0.08
 
-ALONGAMENTO_MAX = 0.35
 # Forma pela direção do próprio osso: grossura / comprimento (raiz dos 2 maiores valores próprios).
 # Barra ~0,2 seja qual for a inclinação; clavícula + omoplata ~0,6 ou mais.
+ALONGAMENTO_MAX = 0.35
 
-ALEM_DO_MEIO_MAX = 0.03
 # Uma peça do ombro pode passar o meio até 3 % do comprimento do corpo (~50 mm): a ponta de dentro da
 # clavícula fica junto ao esterno e, com o meio calculado um pouco torto (TESTE008: ~25 mm), passa para o
 # "outro lado". A caixa torácica passa mais de 100 mm para os dois lados e continua fora.
+ALEM_DO_MEIO_MAX = 0.03
 
-MARGEM_PONTA_MEIO = 0.05
 # A ponta de fora da clavícula tem de estar do seu lado do meio por mais de 5 % do comprimento do corpo
 # (correção de 12/11). Medido (ct_zone, 12/11): clavículas 117-191 mm do meio = 7,5-11 % do corpo; corpo do
 # esterno solto (autopsiados) 2,1 % (CASO10, 39 mm) ou do lado errado (CASO8, -40 mm). 5 % fica a meio
 # entre o pior esterno e a clavícula mais curta (como o FRACAO_LARGO da crista).
+MARGEM_PONTA_MEIO = 0.05
 
-ALTURA_MAX_OMOPLATA = 0.15
 # Plano A2: a omoplata é a maior peça do ombro com menos de 15 % do comprimento do corpo de altura
 # (um braço inteiro tem ~35-40 %).
+ALTURA_MAX_OMOPLATA = 0.15
 
-TOPO_ACROMIO = 0.015
 # Plano A2: o acrómio = osso da metade de fora da omoplata até 1,5 % do comprimento do corpo (~27 mm)
 # abaixo do ponto mais alto dessa metade, ligado a esse ponto.
+TOPO_ACROMIO = 0.015
 
-COMPRIMENTO_CLAVICULA = (0.06, 0.10)
 # Comprimento da clavícula em fração do comprimento do corpo (~8 % da altura). Apanha "pedaço partido"
 # (curto) e "clavícula + omoplata" (comprido).
+COMPRIMENTO_CLAVICULA = (0.06, 0.10)
 
 
+# Peças candidatas desse lado (passam o meio no máximo 3 %, topo à altura dos ombros), da mais perto do meio
+# para a mais longe: a que contém a clavícula chega perto do esterno.
+# Histórico: 1.o "a maior" - falhou no caso 2 esquerdo (o ombro separou-se; a maior era úmero + antebraço);
+# 2.o "só a mais perto do meio" - apanhou um grão de 2 cm3 junto ao esterno. Agora tentam-se por ordem
+# e fica a primeira que dá uma clavícula válida.
 def _pecas_do_ombro(tabela, lado, z_pes, comprimento):
-    """Peças candidatas desse lado (passam o meio no máximo 3 %, topo à altura dos ombros), da mais perto do meio
-    para a mais longe: a que contém a clavícula chega perto do esterno.
-    Histórico: 1.o "a maior" - falhou no caso 2 esquerdo (o ombro separou-se; a maior era úmero + antebraço);
-    2.o "só a mais perto do meio" - apanhou um grão de 2 cm3 junto ao esterno. Agora tentam-se por ordem
-    e fica a primeira que dá uma clavícula válida."""
     candidatas = [l for l in tabela[1:]
                   if l["lado"] == lado and l["alem_do_meio_mm"] <= ALEM_DO_MEIO_MAX * comprimento
                   and JANELA_OMBRO[0] <= (l["z_topo_mm"] - z_pes) / comprimento <= JANELA_OMBRO[1]]
     return sorted(candidatas, key=lambda l: (l["distancia_meio_mm"], -l["alem_do_meio_mm"]))
 
 
+# Comprimento ao longo do osso e alongamento (grossura / comprimento) pela direção do próprio osso (PCA).
 def forma_do_osso(pontos):
-    """Comprimento ao longo do osso e alongamento (grossura / comprimento) pela direção do próprio osso (PCA)."""
     if len(pontos) < 10:
         return {"comprimento_mm": 0.0, "alongamento": 1.0}
     # Quase nada de osso: não é uma clavícula (e não dá para medir forma).
@@ -319,8 +318,8 @@ def forma_do_osso(pontos):
             "alongamento": float(np.sqrt(valores[-2] / valores[-1]))}
 
 
+# Separa a clavícula dentro da peça do braço por watershed. Devolve (máscara, caixa do recorte, info).
 def _separar_clavicula(volume, rotulos, peca, meio_x, comprimento_corpo):
-    """Separa a clavícula dentro da peça do braço por watershed. Devolve (máscara, caixa do recorte, info)."""
     from skimage.segmentation import watershed
     dz, dy, dx = volume["espacamento_mm"]
     caixa = peca["caixa"]
@@ -374,9 +373,9 @@ def _separar_clavicula(volume, rotulos, peca, meio_x, comprimento_corpo):
     return clavicula, caixa_recorte, {**info, "pontos": pontos, "resto": resto_regiao}
 
 
+# Plano A2: bordo de dentro do acrómio tirado da omoplata (máscara recortada com a sua caixa).
+# Metade de fora da omoplata -> parte mais alta (acrómio) -> ponto mais perto do meio.
 def acromio_pela_omoplata(volume, mascara, caixa, meio_x, comprimento_corpo):
-    """Plano A2: bordo de dentro do acrómio tirado da omoplata (máscara recortada com a sua caixa).
-    Metade de fora da omoplata -> parte mais alta (acrómio) -> ponto mais perto do meio."""
     k, l, c = np.nonzero(mascara)
     if len(k) < 10:
         return None
@@ -404,9 +403,9 @@ def acromio_pela_omoplata(volume, mascara, caixa, meio_x, comprimento_corpo):
             "mascara": acromio}
 
 
+# Planos sagitais pelo bordo de dentro do acrómio = ponta de fora da clavícula, de cada lado.
+# Não inventa: encontrado = False (ou um lado em falta) com o motivo.
 def encontrar_acromios(volume, rotulos, tabela, meio_x):
-    """Planos sagitais pelo bordo de dentro do acrómio = ponta de fora da clavícula, de cada lado.
-    Não inventa: encontrado = False (ou um lado em falta) com o motivo."""
     z_pes, z_cabeca = comprimento_do_corpo(tabela)
     comprimento = z_cabeca - z_pes
     avisos, lados = [], {}
@@ -507,22 +506,22 @@ def encontrar_acromios(volume, rotulos, tabela, meio_x):
 # ---------------------------------------------------------------------------------------------
 # Metal (próteses, parafusos) - só aviso
 
-LIMIAR_METAL_HU = 2500
 # Osso mais denso ~2000 HU; o metal satura a TC (3071 na GE do IML). Acima de 2500 = metal.
+LIMIAR_METAL_HU = 2500
 
-MIN_VOXEIS_METAL = 20
 # Um corte só conta como "com metal" se tiver pelo menos isto (ignora píxeis soltos de ruído).
+MIN_VOXEIS_METAL = 20
 
-JUNTAR_METAL = 0.02
 # Zonas de metal a menos de 2 % do comprimento do corpo umas das outras contam como uma só.
+JUNTAR_METAL = 0.02
 
-AVISO_METAL_MIN_VOXEIS = 1000
 # Só se avisa com metal a sério (prótese, parafusos). Grãos de 20-200 cubinhos (fecho do saco, clipes,
 # elétrodos) davam dezenas de falsos alarmes no TESTE008.
+AVISO_METAL_MIN_VOXEIS = 1000
 
 
+# Em que alturas do corpo há metal. Devolve lista de zonas (fração do corpo de início e fim).
 def encontrar_metal(volume, tabela):
-    """Em que alturas do corpo há metal. Devolve lista de zonas (fração do corpo de início e fim)."""
     z_pes, z_cabeca = comprimento_do_corpo(tabela)
     por_corte = np.array([(volume["hu"][k] > LIMIAR_METAL_HU).sum() for k in range(volume["hu"].shape[0])])
     com_metal = por_corte >= MIN_VOXEIS_METAL
@@ -541,8 +540,8 @@ def encontrar_metal(volume, tabela):
     return zonas
 
 
+# Avisos se houver metal à altura da bacia/anca (estraga a crista) ou dos ombros (acrómio).
 def avisos_metal(zonas):
-    """Avisos se houver metal à altura da bacia/anca (estraga a crista) ou dos ombros (acrómio)."""
     avisos = []
     for zona in zonas:
         if zona["voxeis"] < AVISO_METAL_MIN_VOXEIS:
@@ -558,23 +557,23 @@ def avisos_metal(zonas):
 # ---------------------------------------------------------------------------------------------
 # A zona completa (passo 4)
 
-VERSAO_ZONA = "v2"
 # v1 (5/11) -> v2 (9/11): verificação do lado e da altura da ponta da clavícula (ver encontrar_acromios).
 # Correções sem mudar a versão (com o acordo do orientador): margem de 5 % (12/11), verificação do A2 e
 # as duas reservas abaixo (19/11).
+VERSAO_ZONA = "v2"
 
-CRISTA_RESERVA = 0.62
 # Reserva (19/11) se a crista não for encontrada (próteses da anca: CASO15): 62 % do comprimento do corpo.
 # Desenvolvimento: crista a 61,7-62,8 %; casos de teste: 60,4-64,4 % (a reserva fica a -43 a +29 mm da crista).
+CRISTA_RESERVA = 0.62
 
-METODO_SIMETRIA = "simetria"
 # Reserva (19/11) de um plano sagital quando a clavícula e o A2 falham desse lado: o plano do outro lado
 # (clavícula ou A2, nunca outro plano por simetria) espelhado pelo meio do corpo. Nos casos em que os dois
 # lados existem, o espelho fica a 14 mm do plano real (mediana; pior ±31 mm).
+METODO_SIMETRIA = "simetria"
 
 
+# As duas reservas (19/11), sempre com aviso: plano por simetria e crista pelos 62 %.
 def _reservas(zona):
-    """As duas reservas (19/11), sempre com aviso: plano por simetria e crista pelos 62 %."""
     for lado, outro in (("direita", "esquerda"), ("esquerda", "direita")):
         x_outro = zona[f"x_{outro}_mm"]
         if zona[f"x_{lado}_mm"] is None and x_outro is not None and zona[f"metodo_{outro}"] != METODO_SIMETRIA:
@@ -588,9 +587,9 @@ def _reservas(zona):
                               f"(z = {zona['z_crista_mm']:.0f}).")
 
 
+# Os cortes da zona v2 a partir da TC (uma vez por TC; iguais para as 9 tentativas).
+# Devolve um resumo pequeno (só números e texto, pronto a gravar em JSON).
 def calcular_zona(volume):
-    """Os cortes da zona v2 a partir da TC (uma vez por TC; iguais para as 9 tentativas).
-    Devolve um resumo pequeno (só números e texto, pronto a gravar em JSON)."""
     from pipeline.surface import isolar_corpo
     sem_mesa, _ = isolar_corpo(volume, limiar_hu=-500)
     # Sem a mesa: senão o apoio da cabeça e o tampo passam os 200 HU e entram nas peças de osso.
@@ -618,8 +617,8 @@ def calcular_zona(volume):
     return zona
 
 
+# Verdadeiro nos pontos (LPS, já alinhados) acima da crista e entre os dois planos sagitais.
 def na_zona(pontos, zona):
-    """Verdadeiro nos pontos (LPS, já alinhados) acima da crista e entre os dois planos sagitais."""
     if not zona.get("completa"):
         raise ValueError("A zona está incompleta: não dá para dizer que pontos estão dentro.")
     pontos = np.asarray(pontos)

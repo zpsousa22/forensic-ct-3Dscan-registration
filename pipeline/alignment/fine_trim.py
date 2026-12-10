@@ -1,13 +1,12 @@
 """
-icp aparado (trimmed icp, chetverikov et al.): em cada iteracao so os pares
-mais encostados contam. os piores (zonas que mexeram entre exames, zonas que
-so um dos lados tem) ficam de fora e deixam de puxar o alinhamento.
+ICP aparado (trimmed ICP, Chetverikov et al.): em cada iteração só os pares mais encostados contam.
 
-a fracao que fica (xi) escolhe-se sozinha em cada iteracao: o valor que
-minimiza erro(xi) / xi**(1 + lambda). sem o denominador, o "melhor" era ficar
-so com meia duzia de pares perfeitos; o denominador castiga ficar com poucos.
+Os piores (zonas que mexeram entre exames, zonas que só um dos lados tem) ficam de fora e deixam de puxar
+o alinhamento. A fração que fica (xi) escolhe-se sozinha em cada iteração: o valor que minimiza
+erro(xi) / xi**(1 + lambda). Sem o denominador, o "melhor" era ficar só com meia dúzia de pares perfeitos;
+o denominador castiga ficar com poucos.
 
-depois de deitar fora os piores pares, o passo calcula-se com o ponto-a-plano.
+Depois de deitar fora os piores pares, o passo calcula-se com o ponto-a-plano.
 """
 import numpy as np
 
@@ -17,8 +16,8 @@ XI_MIN = 0.2   # nunca ficar com menos de 20% dos pares
 LAMBDA = 2.0   # valor proposto por chetverikov et al. (referência a confirmar)
 
 
+# Fração de pares a manter, a partir das distâncias ao quadrado de cada par.
 def estimar_xi(dist2, xi_min=XI_MIN, lam=LAMBDA):
-    """Fração de pares a manter, a partir das distâncias ao quadrado de cada par."""
     ordenadas = np.sort(dist2)
     n = len(ordenadas)
     k = np.arange(1, n + 1)
@@ -34,8 +33,8 @@ def estimar_xi(dist2, xi_min=XI_MIN, lam=LAMBDA):
     # O xi com menor custo. Abaixo de xi_min não é permitido (infinito = nunca escolhido).
 
 
+# Igual ao ponto-a-plano, mas antes deita fora os piores pares (fica só com a fração xi).
 def resolver_trim(origem, destino, normais_destino, normais_origem=None):
-    """Igual ao ponto-a-plano, mas antes deita fora os piores pares (fica só com a fração xi)."""
     dist2 = ((origem - destino) ** 2).sum(axis=1)
     xi = estimar_xi(dist2)
     k = max(3, int(round(xi * len(dist2))))

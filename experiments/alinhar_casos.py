@@ -1,28 +1,28 @@
 r"""
-realinhar todos os casos de teste com a zona final (regras de 19/11, "v2"), para todos os numeros da tese
-sairem da mesma versao do metodo. decidido pelo ze a 20/11.
+Realinha todos os casos de teste com a zona final (regras de 19/11, "v2"), para que todos os números da tese
+saiam da mesma versão do método. Decidido a 20/11.
 
-para cada caso (por defeito CASO3 a CASO15), um a seguir ao outro:
-  1) zona: recalcula a zona da tc com o pipeline/zone.py atual; se mudou, atualiza a linha da ct_zone
-     (como o recalcular_zona_caso8: valores, computed_at e uma nota com a zona anterior nos avisos).
-  2) toma nota do alinhamento mais recente do caso (o que vai ser substituido).
-  3) realinha com a mesma funcao do botao "Alinhar" da app (crc/registration.py, run_alignment_batch):
-     9 receitas, metricas na zona, escolha automatica, modelos 3d. usa a tc e o scan mais recentes do caso.
-  4) so se o realinhamento acabar bem: apaga o alinhamento antigo (metricas, tentativas, modelos 3d e a
-     linha do alinhamento; nos eventos da auditoria que apontavam para eles a ligacao fica vazia, o texto
-     fica) e as pastas dele (Registration/<alinhamento> e Modelo3D/<alinhamento>). fica um evento na auditoria.
-     se der erro, nao apaga nada: o caso fica com o alinhamento antigo (e o novo, interrompido, fica na bd).
-os alinhamentos mais antigos do que o mais recente ficam todos (ex.: o do caso13 com o scan trocado).
-os ids novos sao sempre maiores (a bd nunca reutiliza ids); as pastas novas tem o codigo do alinhamento novo.
+Para cada caso (por defeito CASO3 a CASO15), um a seguir ao outro:
+  1) Zona: recalcula a zona da TC com o pipeline/zone.py atual; se mudou, atualiza a linha da ct_zone
+     (valores, computed_at e uma nota com a zona anterior nos avisos).
+  2) Toma nota do alinhamento mais recente do caso (o que vai ser substituído).
+  3) Realinha com a mesma função do botão "Alinhar" da app (crc/registration.py, run_alignment_batch):
+     9 receitas, métricas na zona, escolha automática, modelos 3D. Usa a TC e o scan mais recentes do caso.
+  4) Só se o realinhamento acabar bem: apaga o alinhamento antigo (métricas, tentativas, modelos 3D e a
+     linha do alinhamento; nos eventos da auditoria que apontavam para eles a ligação fica vazia e o texto
+     fica) e as pastas dele (Registration/<alinhamento> e Modelo3D/<alinhamento>). Fica um evento na auditoria.
+     Se der erro, não apaga nada: o caso fica com o alinhamento antigo (e o novo, interrompido, fica na BD).
+Os alinhamentos mais antigos do que o mais recente ficam todos (ex.: o do caso 13 com o scan trocado).
+Os ids novos são sempre maiores (a BD nunca reutiliza ids); as pastas novas têm o código do alinhamento novo.
 
-antes de mexer em qualquer caso: confirma a migracao 011, mostra a lista do que vai fazer e pede SIM.
-pede o login da app (utilizador e password), como a app, para a auditoria e as permissoes.
-terminal: uma linha por caso; detalhe em assets\resultados\realinhamento_<data>_<hora>.txt.
+Antes de mexer em qualquer caso: confirma a migração 011, mostra a lista do que vai fazer e pede SIM.
+Pede o login da app (utilizador e password), como a app, para a auditoria e as permissões.
+Terminal: uma linha por caso; detalhe em assets\resultados\realinhamento_<data>_<hora>.txt.
 ~12 min por caso (zona ~3 + alinhamento ~9); ~2,5 h para os 13.
 
-uso (na pasta do projeto):
+Uso (na pasta do projeto):
   python -m experiments.alinhar_casos --utilizador <login> --operador Zé [--casos CASO6 CASO14] [--so-ver]
-  --so-ver: so mostra a lista, nao mexe em nada.
+  --so-ver: só mostra a lista, não mexe em nada.
 """
 import argparse
 import getpass
@@ -175,8 +175,9 @@ def _mostrar_plano(p):
 # ---------------------------------------------------------------------------------------------
 # 1) A zona
 
+
+# Recalcula a zona da série; se mudou, atualiza a linha da ct_zone. Devolve um texto curto.
 def _atualizar_zona(p, raiz, txt):
-    """Recalcula a zona da série; se mudou, atualiza a linha da ct_zone. Devolve um texto curto."""
     s = p["serie"]
     if not s or s["ct_zone_id"] is None:
         return "sem zona guardada (calculada no alinhamento)"
@@ -247,8 +248,9 @@ def _atualizar_zona(p, raiz, txt):
 # ---------------------------------------------------------------------------------------------
 # 4) Apagar o alinhamento antigo
 
+
+# Apaga da BD e do disco o alinhamento antigo do caso. Devolve um texto curto.
 def _apagar_antigo(p, novo_uuid, raiz, txt):
-    """Apaga da BD e do disco o alinhamento antigo do caso. Devolve um texto curto."""
     a = p["antigo"]
     if a is None:
         return "nada a apagar"

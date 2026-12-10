@@ -1,19 +1,19 @@
 r"""
-teste (fica em experiments, nao entra na app): figuras agregadas dos resultados, uma caixa com um ponto por caso.
-le os csv que o results_table.py ja gravou; nao le a bd nem os scans e nao mede nada de novo.
+Teste (fica em experiments, não entra na app): figuras agregadas dos resultados, uma caixa com um ponto por caso.
+Lê os CSV que o results_table.py já gravou; não lê a BD nem os scans e não mede nada de novo.
 
-figura 1 (zona_vs_corpo.png): para a escolhida de cada caso, zona e corpo todo lado a lado
-  (mediana, % <= 2 mm, % <= 5 mm). cada caso e um ponto, ligado ao seu par por uma linha cinzenta.
-figura 2 (receitas_mediana_zona.png): mediana na zona de cada uma das 9 receitas, uma caixa por receita,
-  um ponto por caso (so tentativas com sucesso). eixo logaritmico, linha a 2 mm = condicao minima.
+Figura 1 (zona_vs_corpo.png): para a escolhida de cada caso, zona e corpo todo lado a lado
+  (mediana, % <= 2 mm, % <= 5 mm). Cada caso é um ponto, ligado ao seu par por uma linha cinzenta.
+Figura 2 (receitas_mediana_zona.png): mediana na zona de cada uma das 9 receitas, uma caixa por receita,
+  um ponto por caso (só tentativas com sucesso). Eixo logarítmico, linha a 2 mm = condição mínima.
 
-caixa: P25-P75, linha: mediana entre casos, bigodes: 1,5 x IQR (com poucos casos a regra classica serve).
-pontos ocos = casos escolhidos em --marcar (por omissao nenhum: a zona final ja corrigiu o CASO6 e o CASO14).
+Caixa: P25-P75, linha: mediana entre casos, bigodes: 1,5 x IQR (com poucos casos a regra clássica serve).
+Pontos ocos = casos escolhidos em --marcar (por omissão nenhum: a zona final já corrigiu o CASO6 e o CASO14).
 
---tese: sem titulos (a legenda do latex explica), grava tambem pdf (nome com _tese) e copia png e pdf para a pasta
-Transferencias (Downloads).
+--tese: sem títulos (a legenda do LaTeX explica), grava também PDF (nome com _tese) e copia PNG e PDF para a pasta
+Transferências (Downloads).
 
-uso (na pasta do projeto):
+Uso (na pasta do projeto):
   python -m experiments.plot_resultados_casos [--pasta assets\resultados\<pasta>] [--excluir CASO1,CASO2,CASO7] [--tese]
 """
 import argparse
@@ -36,8 +36,8 @@ AZUL, CINZA = "#1f77b4", "#888888"
 CLARO = 0.45   # transparencia das caixas (os pontos ficam por cima)
 
 
+# Número do CSV (vírgula decimal); NaN se estiver vazio.
 def _num(texto):
-    """Numero do csv (virgula decimal); NaN se estiver vazio."""
     texto = (texto or "").strip().replace(",", ".")
     try:
         return float(texto)
@@ -63,8 +63,8 @@ def _ultima_pasta():
     return max(pastas, key=lambda p: p.stat().st_mtime)
 
 
+# Se o CSV vier de --todos, fica a linha mais recente de cada caso (a última, pela data).
 def _mais_recente_por_caso(linhas):
-    """Se o csv vier de --todos, fica a linha mais recente de cada caso (a ultima, pela data)."""
     por_caso = {}
     for linha in sorted(linhas, key=lambda l: l.get("data", "")):
         por_caso[linha["caso"]] = linha
@@ -77,8 +77,8 @@ def _caixa(ax, posicao, valores, cor, largura=0.5):
                capprops=dict(color=cor, alpha=CLARO), medianprops=dict(color=cor, linewidth=2.2))
 
 
+# Um ponto por caso.
 def _pontos(ax, posicoes, valores, casos, marcar, cor, horizontal=False):
-    """Um ponto por caso."""
     for x, v, caso in zip(posicoes, valores, casos):
         cheio = caso not in marcar
         xs, ys = (v, x) if horizontal else (x, v)
@@ -86,8 +86,8 @@ def _pontos(ax, posicoes, valores, casos, marcar, cor, horizontal=False):
                 markeredgecolor="white" if cheio else cor, markeredgewidth=0.4, alpha=0.85, zorder=3)
 
 
+# Grava o PNG (e, para a tese, o PDF e a cópia nas Transferências).
 def _gravar(fig, caminho, tese):
-    """Grava o png (e, para a tese, o pdf e a copia nas Transferencias)."""
     fig.savefig(caminho, dpi=150)
     print(f"Gravado: {caminho}")
     if tese:
@@ -207,7 +207,7 @@ def main():
 
     por_caso = _mais_recente_por_caso(_ler_csv(pasta / "escolhidas.csv"))
     tentativas = _ler_csv(pasta / "tentativas.csv")
-    # So entram os casos com escolha (o CASO15 e as corridas sem tentativa valida ficam de fora)
+    # Só entram os casos com escolha (o CASO15 e as corridas sem tentativa válida ficam de fora)
     escolhidas = [(caso, linha) for caso, linha in sorted(por_caso.items(), key=lambda kv: _chave_caso(kv[0]))
                   if caso not in excluir and linha.get("escolhida")]
     if not escolhidas:

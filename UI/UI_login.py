@@ -1,10 +1,12 @@
+"""Janela de login."""
 import tkinter as tk
 from tkinter import messagebox, ttk
 from auth import auth, INACTIVE
 from UI.UI_theme import apply_theme
 
-def login():
 
+# Janela de login. Depois de entrar, abre o menu principal (UI_menu.run_menu).
+def login():
     def attempt_login():
         user_id = entry_user.get()
         password = entry_pass.get()
@@ -44,11 +46,8 @@ def login():
                 success_popup.after(1500, open_menu_after_delay)
             except Exception as e:
                 messagebox.showerror("Erro ao Abrir Menu", str(e))
-
-
         elif result == False:
             messagebox.showerror("Erro", "Credenciais inválidas")
-
         else:
             messagebox.showerror("Erro", "Erro no sistema")
 

@@ -1,3 +1,10 @@
+"""Alinhamento de uma TC com um scan e tudo o que fica gravado na base de dados e em assets.
+
+Um clique em "Alinhar" cria um alinhamento (registration_run) que corre várias receitas do pipeline; cada receita
+é uma tentativa (registration) com a sua matriz e as suas métricas. No fim escolhe-se automaticamente uma tentativa
+e geram-se os Modelos 3D (o scan com textura, na posição da TC). Também trata da zona (tronco + cabeça) da TC,
+que pode ser definida à mão, e das consultas usadas nos ecrãs do alinhamento.
+"""
 import os
 import mysql.connector
 import re
@@ -25,7 +32,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 
-# Função que devolve todos os CT deste caso, para escolher na registration
+# Devolve todos os CT deste caso, para escolher na registration
 def get_available_ct_for_registration(case_id):
     conn = get_connection()
     if conn is None:
@@ -50,7 +57,7 @@ def get_available_ct_for_registration(case_id):
         cursor.close()
         conn.close()
 
-# Função que devolve todos os Scan deste caso, para escolher na registration
+# Devolve todos os Scan deste caso, para escolher na registration
 def get_available_scan_for_registration(case_id):
     conn = get_connection()
     if conn is None:
@@ -75,7 +82,7 @@ def get_available_scan_for_registration(case_id):
         cursor.close()
         conn.close()
 
-# Função que regista um Modelo 3D novo, ligado a uma registration já existente
+# Regista um Modelo 3D novo, ligado a uma registration já existente
 def insert_model_3d(registration_id, operator_id, date, link, case_id):
     if not can(get_current_role(), "assets_editar"):
         return False, "Não tens permissão para adicionar exames/assets."
@@ -117,7 +124,7 @@ def insert_model_3d(registration_id, operator_id, date, link, case_id):
         cursor.close()
         conn.close()
 
-#Função que junta tudo o que é preciso para alinhar um par TC + scan: caminhos, série de superfície,
+# Junta tudo o que é preciso para alinhar um par TC + scan: caminhos, série de superfície,
 # caso, intervalo TC -> scan e onde guardar a pele. Devolve (dicionário, None) ou (None, mensagem).
 def get_alignment_inputs(ct_id, scan_id):
     conn = get_connection()
@@ -205,14 +212,14 @@ def get_alignment_inputs(ct_id, scan_id):
         conn.close()
 
 
-#Função que converte o que o JSON não sabe escrever sozinho (arrays e números do numpy)
+# Converte o que o JSON não sabe escrever sozinho (arrays e números do numpy)
 def _para_json(obj):
     if hasattr(obj, "tolist"):
         return obj.tolist()
     return str(obj)
 
 
-#Função que grava UMA tentativa (uma receita) de um alinhamento: ficheiro JSON na pasta do alinhamento +
+# Grava UMA tentativa (uma receita) de um alinhamento: ficheiro JSON na pasta do alinhamento +
 # linha na registration (ligada ao alinhamento, registration_run) + avaliação no scan todo na
 # registration_metric, tudo na mesma transação. O audit é um só por alinhamento (no run_alignment_batch).
 # Devolve (True, None, registration_id) ou (False, mensagem, None).
@@ -300,7 +307,7 @@ def save_alignment_result(inputs, resultado, operator_id):
         conn.close()
 
 
-#Função que cria a linha do alinhamento (um clique em "Alinhar") na registration_run, com estado "a_correr".
+# Cria a linha do alinhamento (um clique em "Alinhar") na registration_run, com estado "a_correr".
 # Devolve (registration_run_id, None) ou (None, mensagem).
 def _create_registration_run(inputs, operator_id, inicio):
     conn = get_connection()
@@ -333,7 +340,7 @@ def _create_registration_run(inputs, operator_id, inicio):
         conn.close()
 
 
-#Função que fecha o alinhamento no fim: estado (concluido/interrompido), duração e contagem das tentativas
+# Fecha o alinhamento no fim: estado (concluido/interrompido), duração e contagem das tentativas
 def _finish_registration_run(registration_run_id, estado, duracao_s, tentativas):
     conn = get_connection()
     if conn is None:
@@ -361,7 +368,7 @@ def _finish_registration_run(registration_run_id, estado, duracao_s, tentativas)
         conn.close()
 
 
-#Função que devolve a zona (tronco + cabeça) já calculada para esta série da TC: (ct_zone_id, zona) ou (None, None).
+# Devolve a zona (tronco + cabeça) já calculada para esta série da TC: (ct_zone_id, zona) ou (None, None).
 # A zona vem no mesmo formato do pipeline/zone.py (calcular_zona), para se usar diretamente no alinhamento.
 def get_ct_zone(ct_series_id):
     conn = get_connection()
@@ -412,7 +419,7 @@ METODOS_PLANO = {"clavícula": "clavicula", "acrómio pela omoplata (A2)": "omop
 # "simetria" (19/11): plano espelhado do outro lado; precisa da migração 011.
 
 
-#Função que grava a zona calculada de uma série da TC na ct_zone (uma vez por série).
+# Grava a zona calculada de uma série da TC na ct_zone (uma vez por série).
 # Devolve (ct_zone_id, None) ou (None, mensagem).
 def save_ct_zone(ct_series_id, zona):
     conn = get_connection()
@@ -455,7 +462,7 @@ def save_ct_zone(ct_series_id, zona):
 # A seguir volta-se a alinhar: o alinhamento usa a zona que já está gravada, e a escolha automática corre com ela.
 # Precisa da migração 012 (a BD só aceita o método "manual" depois dela).
 
-#Função que devolve a zona ligada a um alinhamento, com os limites dos valores aceites, para o pop-up da zona manual.
+# Devolve a zona ligada a um alinhamento, com os limites dos valores aceites, para o pop-up da zona manual.
 # Devolve um dicionário ou None (alinhamento sem zona gravada).
 def get_run_zone_context(registration_run_id):
     conn = get_connection()
@@ -503,7 +510,7 @@ def get_run_zone_context(registration_run_id):
         conn.close()
 
 
-#Função que grava a zona definida à mão (z da crista e x dos dois planos, em LPS e mm) na ct_zone do alinhamento.
+# Grava a zona definida à mão (z da crista e x dos dois planos, em LPS e mm) na ct_zone do alinhamento.
 # Só se a zona automática estiver incompleta. As mesmas verificações da zona automática: plano direito à direita
 # do meio e esquerdo à esquerda, ambos a mais de MARGEM_PONTA_MEIO do comprimento do corpo do meio, e crista
 # entre JANELA_CRISTA do comprimento do corpo. Devolve (True, mensagem) ou (False, mensagem).
@@ -580,7 +587,7 @@ def save_manual_zone(registration_run_id, z_crista, x_direita, x_esquerda):
     return True, "Zona manual gravada."
 
 
-#Função que diz, em texto, o que faltou numa zona incompleta (para a razão de não haver escolha)
+# Diz, em texto, o que faltou numa zona incompleta (para a razão de não haver escolha)
 def _o_que_falta(zona):
     faltas = []
     if zona["z_crista_mm"] is None:
@@ -592,7 +599,7 @@ def _o_que_falta(zona):
     return ", ".join(faltas)
 
 
-#Função que escolhe a tentativa do alinhamento (regras do pipeline/selection.py) e grava a escolha:
+# Escolhe a tentativa do alinhamento (regras do pipeline/selection.py) e grava a escolha:
 # is_selected na tentativa escolhida; razão, consenso e zona usada na registration_run.
 # tentativas: as do alinhamento, com a matriz e as métricas da zona. Devolve (escolha, None) ou (None, mensagem).
 def _select_attempt(inputs, zona, tentativas, pontos_scan):
@@ -645,20 +652,20 @@ def _select_attempt(inputs, zona, tentativas, pontos_scan):
         conn.close()
 
 
-#Função que diz de que scan é um Modelo 3D, pelo caminho: ".../preenchido/..." = preenchido; o resto = simples
+# Diz de que scan é um Modelo 3D, pelo caminho: ".../preenchido/..." = preenchido; o resto = simples
 # (incluindo os primeiros modelos, de antes de haver os dois, que eram todos do simples)
 def _model_kind(link):
     return "preenchido" if "preenchido" in Path(link.replace("\\", "/")).parts else "simples"
 
 
-#Função que devolve a pasta dos Modelos 3D de um alinhamento: <caso>/Modelo3D/<nome da pasta do alinhamento>,
+# Devolve a pasta dos Modelos 3D de um alinhamento: <caso>/Modelo3D/<nome da pasta do alinhamento>,
 # ao lado da Registration (o alinhamento está em <caso>/Registration/<data>_<run8>). Lá dentro: simples/ e preenchido/
 def _model_dir(run_dir):
     run_dir = Path(run_dir)
     return run_dir.parent.parent / "Modelo3D" / run_dir.name
 
 
-#Função que devolve os Modelos 3D de uma tentativa: {"simples": (model_3d_id, link), "preenchido": (...)}
+# Devolve os Modelos 3D de uma tentativa: {"simples": (model_3d_id, link), "preenchido": (...)}
 # (o mais recente de cada tipo)
 def _get_models_of_attempt(registration_id):
     conn = get_connection()
@@ -679,7 +686,7 @@ def _get_models_of_attempt(registration_id):
         conn.close()
 
 
-#Função que muda o caminho de um Modelo 3D na model_3d (quando os ficheiros se refazem noutro sítio).
+# Muda o caminho de um Modelo 3D na model_3d (quando os ficheiros se refazem noutro sítio).
 # Devolve None ou a mensagem de erro.
 def _update_model_link(model_3d_id, link):
     conn = get_connection()
@@ -699,7 +706,7 @@ def _update_model_link(model_3d_id, link):
         conn.close()
 
 
-#Função que grava os Modelos 3D de uma tentativa: o scan com textura posto na posição da TC pela matriz.
+# Grava os Modelos 3D de uma tentativa: o scan com textura posto na posição da TC pela matriz.
 #  - simples: sempre (é o scan com que se alinhou, fica sempre certo)
 #  - preenchido: se o scan tiver essa exportação. O Artec pode exportá-la noutra posição (caso 2: 501 mm ao lado),
 #    por isso primeiro encaixa-se o preenchido no simples (encaixar_preenchido) e só se grava se encaixar bem.
@@ -777,7 +784,7 @@ def _make_models(run_dir, scan_simples, scan_preenchido, matriz, registration_id
     return feitos, avisos
 
 
-#Função que grava os Modelos 3D que faltam à tentativa escolhida de um alinhamento já feito (botão do resumo):
+# Grava os Modelos 3D que faltam à tentativa escolhida de um alinhamento já feito (botão do resumo):
 # os de alinhamentos de antes do Modelo 3D automático, o preenchido que ainda não havia, ou os que têm os
 # ficheiros em falta. Devolve (tipos gravados, avisos, None) ou (None, None, mensagem de erro).
 def create_model_for_run(registration_run_id, operator_id):
@@ -833,7 +840,7 @@ def create_model_for_run(registration_run_id, operator_id):
     return feitos, avisos, None
 
 
-#Função com o trabalho pesado de um alinhamento: pele e zona da TC, scan, as receitas uma a seguir
+# Faz o trabalho pesado de um alinhamento: pele e zona da TC, scan, as receitas uma a seguir
 # à outra e, no fim, a escolha da tentativa. Cada tentativa grava-se logo que acaba.
 # Devolve (True, None) ou (False, mensagem).
 def _run_recipes(inputs, receitas, operator_id, report, resumo):
@@ -955,7 +962,7 @@ def _run_recipes(inputs, receitas, operator_id, report, resumo):
     return True, None
 
 
-#Função que reavalia um alinhamento com a zona que está agora gravada (depois de a zona manual): NÃO alinha outra vez.
+# Reavalia um alinhamento com a zona que está agora gravada (depois de a zona manual): NÃO alinha outra vez.
 # As matrizes das tentativas já estão na BD e não dependem da zona; refaz só as métricas na zona de cada tentativa,
 # a escolha automática e o Modelo 3D da escolhida. Devolve (True, resumo, None) ou (False, None, mensagem).
 def reevaluate_run_with_zone(registration_run_id, operator_id, report):
@@ -1108,7 +1115,7 @@ def reevaluate_run_with_zone(registration_run_id, operator_id, report):
     return True, resumo, None
 
 
-#Função que faz UM alinhamento (o que o botão "Alinhar" faz): cria o alinhamento na registration_run,
+# Faz UM alinhamento (o que o botão "Alinhar" faz): cria o alinhamento na registration_run,
 # corre todas as receitas (cada uma é uma tentativa na registration) e no fim fecha o alinhamento
 # e regista um só evento no audit.
 # report(passo, total, texto) dá notícias a quem chamou (a barra de progresso).
@@ -1154,7 +1161,7 @@ def run_alignment_batch(ct_id, scan_id, operator_id, report):
     return ok, resumo, erro
 
 
-#Função que devolve os alinhamentos (um por clique) de um caso, para a tabela do separador Alinhamentos.
+# Devolve os alinhamentos (um por clique) de um caso, para a tabela do separador Alinhamentos.
 # Cada linha: (registration_run_id, started_at, operador, status, n_recipes, n_success, receita escolhida, link,
 #              has_consensus, selection_reason)
 def get_case_registration_runs(case_id):
@@ -1189,7 +1196,7 @@ def get_case_registration_runs(case_id):
         conn.close()
 
 
-#Função que devolve as tentativas (uma por receita) de um alinhamento, com as métricas da zona (tronco + cabeça).
+# Devolve as tentativas (uma por receita) de um alinhamento, com as métricas da zona (tronco + cabeça).
 # Cada linha: (receita, estado, mediana, % até 2 mm, % até 5 mm, avisos, is_selected).
 # Nos alinhamentos de antes da zona as métricas vêm vazias. As do scan todo ficam na BD para a tese.
 def get_run_attempts(registration_run_id):
@@ -1219,7 +1226,7 @@ def get_run_attempts(registration_run_id):
         conn.close()
 
 
-#Função que devolve o resumo de um alinhamento para o perito: a escolha, a razão, se houve consenso,
+# Devolve o resumo de um alinhamento para o perito: a escolha, a razão, se houve consenso,
 # os números da escolhida na zona, os avisos (da zona da TC e da tentativa escolhida) e os Modelos 3D
 # (simples e preenchido), com faltam_modelos = há algum por gravar (para o botão do resumo).
 # Devolve um dicionário, ou None se não conseguir ler.
@@ -1303,7 +1310,7 @@ def get_run_summary(registration_run_id):
         conn.close()
 
 
-#Função que devolve a data e hora do último alinhamento CONCLUÍDO deste par TC + scan (ou None se não houver).
+# Devolve a data e hora do último alinhamento CONCLUÍDO deste par TC + scan (ou None se não houver).
 # Serve para o pop-up avisar antes de alinhar outra vez o mesmo par.
 def get_last_registration_run(ct_id, scan_id):
     conn = get_connection()

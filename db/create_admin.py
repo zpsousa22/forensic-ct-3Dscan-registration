@@ -1,8 +1,9 @@
-# Cria a conta de administrador inicial numa base de dados nova (depois de correr db/schema.sql).
-#
-# Uso, na pasta do projeto:  python -m db.create_admin
-# Pede o nome e a password no terminal (a password não fica escrita em nenhum ficheiro).
-# Só cria a conta se ainda não existir nenhum utilizador com o role "admin".
+"""Cria a conta de administrador inicial numa base de dados nova (depois de correr db/schema.sql).
+
+Uso, na pasta do projeto:  python -m db.create_admin
+Pede o nome e a password no terminal (a password não fica escrita em nenhum ficheiro).
+Só cria a conta se ainda não existir nenhum utilizador com o role "admin".
+"""
 import getpass
 
 import bcrypt
@@ -14,7 +15,7 @@ from crc.utils import USER_TABLE
 TAMANHO_MINIMO_PASSWORD = 8
 
 
-#Função que pede a password duas vezes e só a devolve se forem iguais e com o tamanho mínimo
+# Pede a password duas vezes e só a devolve se forem iguais e com o tamanho mínimo
 def _pedir_password():
     while True:
         password = getpass.getpass("Password do admin: ")
@@ -27,7 +28,7 @@ def _pedir_password():
         return password
 
 
-#Função que cria o admin inicial e imprime o ID, que é o que se escreve no ecrã de login
+# Cria o admin inicial e imprime o ID, que é o que se escreve no ecrã de login
 def main():
     conn = get_connection()
     if conn is None:

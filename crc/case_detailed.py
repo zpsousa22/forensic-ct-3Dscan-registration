@@ -1,3 +1,4 @@
+"""Detalhe de um caso: os seus dados, os exames (TC e scans), os modelos 3D e o protocolo de cada exame."""
 import mysql.connector
 import re, os
 from auth import get_current_user, get_current_role
@@ -33,6 +34,8 @@ def get_case_by_id(case_id):
         conn.close()
 
 
+# Atualiza os dados de um caso (só técnico e admin) e regista no audit o que mudou.
+# Devolve (ok, mensagem de erro)
 def update_case_details(
     case_id,
     user_id,
@@ -153,7 +156,7 @@ def update_case_details(
         conn.close()
 
 
-#Função que alterna o estado do caso entre ativo (1) e inativo (0)
+# Alterna o estado do caso entre ativo (1) e inativo (0) (só admin). Devolve o novo estado, ou None se não puder
 def toggle_case_status(case_id):
     if not can(get_current_role(), "casos_fechar_apagar"):
         return None
@@ -193,7 +196,7 @@ def toggle_case_status(case_id):
         conn.close()
 
 
-#Função comum para as tabelas de CT e de Scan do detalhe do caso.
+# Lê os exames de um caso (CT ou scan) para as tabelas do detalhe do caso.
 # Devolve, por exame: (asset_id, data, operador, caminho, resumo do protocolo).
 def _get_case_exam_rows(case_id, media_type):
     child_table = CT_TABLE if media_type == "ct" else SCAN_TABLE
@@ -237,7 +240,7 @@ def get_case_ct_rows(case_id):
 def get_case_scan_rows(case_id):
     return _get_case_exam_rows(case_id, "scan")
 
-#Função que vai buscar as respostas do protocolo de UM exame, para o pop-up do protocolo.
+# Lê as respostas do protocolo de um exame, para o pop-up do protocolo.
 # Devolve {"versao", "preenchido_em", "notas": {codigo: nota ou None}}, ou None se não encontrar.
 def get_exam_protocol(asset_id, media_type):
     child_table = CT_TABLE if media_type == "ct" else SCAN_TABLE
@@ -322,7 +325,7 @@ _SERIES_COLUMNS = (
 )
 
 
-#Função que lê as séries de uma pasta de TC (caminho relativo, como fica na BD) e escolhe a da superfície.
+# Lê as séries de uma pasta de TC (caminho relativo, como fica na BD) e escolhe a da superfície.
 # Devolve (resumo, uid_superficie, aviso). Se a leitura falhar, devolve ([], None, mensagem):
 # o exame grava-se na mesma, só sem as séries.
 def _read_ct_series(relative_folder):
@@ -336,7 +339,7 @@ def _read_ct_series(relative_folder):
     return resumo, uid, aviso
 
 
-#Função que grava as séries na tabela ct_series. Usa o cursor de quem a chama e NÃO faz commit:
+# Grava as séries na tabela ct_series. Usa o cursor de quem a chama e não faz commit:
 # fica dentro da mesma transação que grava o exame.
 def _insert_ct_series(cursor, ct_id, resumo, surface_uid):
     colunas = ("ct_id",) + _SERIES_COLUMNS + ("is_surface_series",)
@@ -346,7 +349,7 @@ def _insert_ct_series(cursor, ct_id, resumo, surface_uid):
         valores = (ct_id,) + tuple(s[c] for c in _SERIES_COLUMNS) + (1 if s["series_uid"] == surface_uid else 0,)
         cursor.execute(f"INSERT INTO `{CT_SERIES_TABLE}` ({nomes}) VALUES ({marcadores})", valores)
 
-#Função que valida as horas e o n.º de passagens do scan (texto vindo do formulário).
+# Valida as horas e o n.º de passagens do scan (texto vindo do formulário).
 # Devolve (True, None, valores) ou (False, mensagem, None).
 # "valores" já vem pronto para a BD: {"scan_start_time", "scan_end_time", "n_passes"}.
 def validate_scan_times(start_text, end_text, passes_text):
@@ -369,10 +372,8 @@ def validate_scan_times(start_text, end_text, passes_text):
     return True, None, {"scan_start_time": inicio, "scan_end_time": fim, "n_passes": passagens}
 
 
-#Função que permite adicionar um asset ao sistema, com a respetiva linha de CT/Scan
-# `answers` são as respostas ao protocolo: {codigo: {"resposta": "sim"/"nao"/"", "nota": texto}}.
-# Só se aplica a ct/scan. Fica opcional enquanto os pop-ups não estiverem todos
-# atualizados; quando estiverem, passa a obrigatória.
+# Adiciona um exame (asset) a um caso, com a respetiva linha de CT ou de scan. Devolve (ok, mensagem de erro).
+# `answers` são as respostas ao protocolo (só para ct e scan): {codigo: {"resposta": "sim"/"nao"/"", "nota": texto}}.
 def insert_asset_with_media(case_id, operator_id, date, link, media_type, answers=None, scan_times=None, link_filled=None):
     if not can(get_current_role(), "assets_editar"):
         return False, "Não tens permissão para adicionar exames/assets."

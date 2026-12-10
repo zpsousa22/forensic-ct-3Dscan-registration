@@ -1,3 +1,4 @@
+"""Vista de detalhe de um caso: os seus dados, os exames, os alinhamentos e os modelos 3D."""
 import tkinter as tk
 from tkinter import messagebox, ttk
 from datetime import date
@@ -11,6 +12,9 @@ from UI.UI_theme import FONT_SUBTITLE
 
 SEX_OPTIONS = ["Masculino", "Feminino"]
 
+
+# Detalhe de um caso: dados à esquerda (editáveis por técnico e admin) e, à direita, os separadores
+# Exames (CT e Scan), Alinhamentos e Modelos 3D. Cada tabela mostra os registos do caso aberto.
 class CaseDetailedView:
     def __init__(self, parent, on_back=None, on_case_updated=None, session_user_id=None):
         self.on_back = on_back
@@ -149,7 +153,7 @@ class CaseDetailedView:
             table.bind("<Leave>", lambda e, t=table: t.configure(cursor=""))
             table.bind("<ButtonRelease-1>", lambda e, t=table, m=media_type: self._on_protocol_click(e, t, m))
             table.tag_configure("rejeitar", foreground="#b91c1c")
-        
+
     def _build_info_panel(self, parent):
         labels = [
             ("Utilizador que registou:", "user_id"),
@@ -226,6 +230,7 @@ class CaseDetailedView:
 
         parent.grid_columnconfigure(1, weight=1)
 
+    # Cria a tabela de um separador (com a coluna Protocolo só nos exames)
     def _create_media_table(self, parent, with_protocol=False):
         # CT e Scan levam a coluna "Protocolo"; Alinhamentos e Modelos 3D não
         columns = ("date", "operator", "reference")
@@ -264,6 +269,7 @@ class CaseDetailedView:
 
         return table
 
+    # Preenche a tabela dos exames ou dos modelos (ou mostra "Sem registos nesta fase")
     def _fill_media_table(self, table, rows):
         for item_id in table.get_children():
             table.delete(item_id)
@@ -297,7 +303,7 @@ class CaseDetailedView:
                 tags=tags,
             )
 
-    #Tabela do separador Alinhamentos: uma linha por alinhamento (um clique em "Alinhar").
+    # Tabela do separador Alinhamentos: uma linha por alinhamento (um clique em "Alinhar").
     # A identificação escondida de cada linha é o registration_run_id; duplo clique abre as tentativas
     def _create_registration_table(self, parent):
         columns = ("started", "operator", "attempts", "selected", "folder")
@@ -332,7 +338,7 @@ class CaseDetailedView:
         table.insert("", tk.END, values=("-", "-", "Sem registos nesta fase", "", ""))
         return table
 
-    #Função que devolve o asset_id da linha se o rato estiver em cima da célula "Protocolo"
+    # Devolve o asset_id da linha se o rato estiver em cima da célula "Protocolo"
     # de um exame; senão devolve None
     def _protocol_cell_at(self, event, table):
         if table.identify_region(event.x, event.y) != "cell":
@@ -417,6 +423,7 @@ class CaseDetailedView:
         model_rows = get_case_model_rows(self.case_id)
         self._fill_media_table(self.model_table, model_rows)
 
+    # Abre o ficheiro (ou a pasta) da linha selecionada
     def _view_selected_row(self, table):
         selected = table.selection()
         if not selected:
@@ -431,14 +438,14 @@ class CaseDetailedView:
             return
         open_file_external(relative_path)
 
-    #Funções para utilziador clicar no botão "Visualizar" de cada tabela, que chamam a função genérica _view_selected_row
+    # Botões "Visualizar" de cada tabela; todos chamam o _view_selected_row
     def _view_selected_ct(self):
         self._view_selected_row(self.ct_table)
 
     def _view_selected_scan(self):
         self._view_selected_row(self.scanner_table)
 
-    #Alinhamentos: "Abrir pasta" abre no Explorador a pasta do alinhamento selecionado
+    # Alinhamentos: "Abrir pasta" abre no Explorador a pasta do alinhamento selecionado
     def _open_selected_registration_folder(self):
         selected = self.registration_table.selection()
         if not selected or not selected[0].isdigit():
@@ -446,7 +453,7 @@ class CaseDetailedView:
             return
         open_folder_external(self.registration_table.item(selected[0], "values")[4])
 
-    #Alinhamentos: duplo clique numa linha abre o resumo desse alinhamento (escolhida, razão, avisos)
+    # Alinhamentos: duplo clique numa linha abre o resumo desse alinhamento (escolhida, razão, avisos)
     def _on_registration_double_click(self, event):
         linha = self.registration_table.identify_row(event.y)
         if not linha.isdigit():  # a linha "Sem registos" não tem alinhamento
@@ -461,7 +468,7 @@ class CaseDetailedView:
     def _view_selected_model(self):
         self._view_selected_row(self.model_table)
 
-    #Funções para abrir os popups de adicionar CT/Scan/Alinhamento
+    # Abrem os pop-ups de adicionar CT, Scan e Alinhamento
     def _open_add_registration_dialog(self):
         if self.case_id is None:
             return
@@ -492,7 +499,6 @@ class CaseDetailedView:
             self._load_scan_rows()
             show_success(self.frame, "O exame foi gravado com sucesso.")
         open_exam_popup(self.frame, on_saved, locked_case=(self.case_id, process_number), locked_type="Scan")
-
 
     def _set_read_only(self, read_only):
         entry_state = "readonly" if read_only else "normal"
@@ -585,6 +591,7 @@ class CaseDetailedView:
         self._set_read_only(False)
         self.btn_save.configure(state="normal")
 
+    # Valida os campos e grava as alterações do caso
     def _save_changes(self):
         if self.case_id is None:
             return
@@ -644,6 +651,7 @@ class CaseDetailedView:
 
         show_success(self.frame, "As alterações do caso foram guardadas com sucesso.")
 
+    # Pede confirmação e inativa ou reativa o caso
     def _toggle_status(self):
         if self.case_id is None:
             return
@@ -672,6 +680,7 @@ class CaseDetailedView:
 
         show_success(self.frame, f"O caso foi {'ativado' if next_text == 'Ativo' else 'inativado'} com sucesso.")
 
+    # Carrega o caso na vista e devolve False se não o conseguir ler
     def open_case(self, case_id):
         row = get_case_by_id(case_id)
         if row is None:

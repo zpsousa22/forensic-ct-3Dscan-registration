@@ -1,15 +1,15 @@
 """
-repetibilidade do fpfh: o ransac sorteia pares e, mesmo com semente fixa, o open3d usa
-varias threads, por isso duas corridas iguais podem dar matrizes diferentes. este teste mede quanto.
+Repetibilidade do FPFH: o RANSAC sorteia pares e, mesmo com semente fixa, o Open3D usa várias threads, por isso
+duas corridas iguais podem dar matrizes diferentes. Este teste mede quanto.
 
-so terminal: nao usa a app nem a bd. grava tudo em --pasta_saida (dentro de assets/<caso>/).
+Só terminal: não usa a app nem a BD. Grava tudo em --pasta_saida (dentro de assets/<caso>/).
 
-uso:
-  fase A (so o grosseiro fpfh):
+Uso:
+  fase A (só o grosseiro FPFH):
     python -m experiments.fpfh_repeatability --stl_tc ... --obj ... --pasta_saida ... --repeticoes 10 --so_grosseiro
-  fase B (as 5 receitas fpfh completas):
+  fase B (as 5 receitas FPFH completas):
     python -m experiments.fpfh_repeatability --stl_tc ... --obj ... --pasta_saida ... --repeticoes 5
-  fase C (o fino de cada receita fpfh a partir de cada solucao diferente do grosseiro da fase A):
+  fase C (o fino de cada receita FPFH a partir de cada solução diferente do grosseiro da fase A):
     python -m experiments.fpfh_repeatability --stl_tc ... --obj ... --pasta_saida ... --grosseiros <matrices_grosseiro_fpfh.npy>
 """
 import argparse
@@ -40,13 +40,13 @@ COLUNAS_FASE_C = ["solucao", "vezes", "fitness_grosseiro", "desvio_rms_mm", "des
                   "iteracoes", "motivo_paragem", "fitness_final", "rmse_mm", "duracao_s"]
 
 
+# Maior distância (mm) entre um ponto movido por A e o mesmo ponto movido por B.
 def max_displacement(matriz_a, matriz_b, pontos):
-    """Maior distância (mm) entre um ponto movido por A e o mesmo ponto movido por B."""
     return float(np.linalg.norm(aplicar(matriz_a, pontos) - aplicar(matriz_b, pontos), axis=1).max())
 
 
+# Compara as repetições duas a duas e devolve a pior diferença encontrada.
 def compare_matrices(matrizes, pontos):
-    """Compara as repetições duas a duas e devolve a pior diferença encontrada."""
     if len(matrizes) < 2:
         return None
     rms, maximo, angulo = [], [], []
@@ -59,8 +59,8 @@ def compare_matrices(matrizes, pontos):
             "desloc_max_mm": max(maximo), "angulo_max_graus": max(angulo)}
 
 
+# Fase A: só o grosseiro FPFH, N vezes, com as peles preparadas uma vez.
 def run_coarse_only(scan, malha_tc, malha_scan, repeticoes):
-    """Fase A: só o grosseiro FPFH, N vezes, com as peles preparadas uma vez."""
     p = PARAMETROS
     pontos_scan = subamostrar(scan["vertices"], p["voxel_mm"])
     pontos_tc = subamostrar(malha_tc.vertices, p["voxel_mm"])
@@ -80,8 +80,8 @@ def run_coarse_only(scan, malha_tc, malha_scan, repeticoes):
     return linhas, {"grosseiro_fpfh": matrizes}
 
 
+# Fase B: as receitas FPFH completas, N vezes cada. Guarda a matriz grosseira e a final.
 def run_full_recipes(scan, malha_tc, malha_scan, repeticoes):
-    """Fase B: as receitas FPFH completas, N vezes cada. Guarda a matriz grosseira e a final."""
     receitas = [nome for nome in RECEITAS if nome.startswith("fpfh")]
     # Só as FPFH: as PCA não têm sorteio, dão sempre a mesma matriz.
     linhas, matrizes = [], {}
@@ -113,9 +113,9 @@ def run_full_recipes(scan, malha_tc, malha_scan, repeticoes):
     return linhas, matrizes
 
 
+# Junta as matrizes iguais (até 'casas' casas decimais).
+# Devolve uma lista [(matriz, vezes)], da solução mais frequente para a menos frequente.
 def unique_matrices(matrizes, casas=6):
-    """Junta as matrizes iguais (até 'casas' casas decimais).
-    Devolve uma lista [(matriz, vezes)], da solução mais frequente para a menos frequente."""
     contagem = {}
     for matriz in matrizes:
         chave = tuple(np.round(matriz, casas).ravel())
@@ -126,9 +126,9 @@ def unique_matrices(matrizes, casas=6):
     return sorted(((m, n) for m, n in contagem.values()), key=lambda par: -par[1])
 
 
+# Fase C: o fino de cada receita FPFH a partir de cada solução diferente do grosseiro (as da fase A).
+# O fino não tem sorteio, por isso uma corrida por solução chega.
 def run_fine_from_coarse(scan, malha_tc, malha_scan, ficheiro_grosseiros):
-    """Fase C: o fino de cada receita FPFH a partir de cada solução diferente do grosseiro (as da fase A).
-    O fino não tem sorteio, por isso uma corrida por solução chega."""
     p = PARAMETROS
     grosseiros = np.load(ficheiro_grosseiros)
     solucoes = unique_matrices(grosseiros)
@@ -215,7 +215,7 @@ def main():
     malha_tc = trimesh.load(args.stl_tc, process=False)
     scan = ler_scan(args.obj)
     malha_scan = trimesh.Trimesh(scan["vertices"], scan["faces"], process=False)
-    # Igual ao run_pipeline: normais do scan a partir dos triângulos (o OBJ do Artec não as traz).
+    # Como no pipeline: normais do scan a partir dos triângulos (o OBJ do Artec não as traz).
     print(f"Pipeline {PIPELINE_VERSION}, {nome_fase}")
 
     if args.grosseiros:

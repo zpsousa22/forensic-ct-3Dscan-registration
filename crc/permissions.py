@@ -1,15 +1,14 @@
-# Papéis e permissões da aplicação — sítio único para não espalhar comparações  de role por vários ficheiro
-#
-# "admin" é a única conta fixa (seed na BD); não é criável/promovível pela UI
-# (ver ROLE_OPTIONS em UI/UI_users.py).
+"""Papéis e permissões da aplicação, num só sítio para não espalhar comparações de role pelos ficheiros.
 
+O "admin" é a única conta fixa (criada com db/create_admin.py): a interface não permite criá-lo
+nem promover outro utilizador a admin (ver ROLE_OPTIONS em UI/UI_users.py).
+"""
 ROLE_TECNICO = "Técnico"
 ROLE_CONSULTOR = "Consultor"
 ROLE_ADMIN = "admin"
 
-# Cada ação da matriz de permissões e que roles a podem executar.
-# A comparação em `can()` ignora maiúsculas/minúsculas e espaços, por isso não
-# importa a capitalização exata usada aqui nem a guardada na BD.
+# Ações da aplicação e os roles que as podem executar.
+# `can()` ignora maiúsculas e espaços, por isso a capitalização usada aqui e na BD não importa.
 PERMISSIONS = {
     "ver_casos": [ROLE_TECNICO, ROLE_CONSULTOR, ROLE_ADMIN],
     "casos_criar_editar": [ROLE_TECNICO, ROLE_ADMIN],
@@ -25,8 +24,8 @@ PERMISSIONS = {
 def _normalize(role):
     return (role or "").strip().lower()
 
+# Diz se o role pode executar a ação (False se a ação não existir)
 def can(role, action):
-    #Devolve True se `role` tiver permissão para `action`.
     allowed_roles = PERMISSIONS.get(action)
     if allowed_roles is None:
         return False

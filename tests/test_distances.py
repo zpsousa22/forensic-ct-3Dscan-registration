@@ -1,5 +1,7 @@
-# confirma que a regua mede bem, com uma esfera onde ja sabemos as respostas
+"""Testa as distâncias à superfície com uma esfera, onde já sabemos as respostas.
 
+Uso:  python -m tests.test_distances
+"""
 import numpy as np
 import trimesh
 from pipeline.distances import distancia_a_superficie, resumo_distancias

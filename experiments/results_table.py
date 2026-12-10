@@ -1,25 +1,25 @@
 r"""
-teste (fica em experiments, nao entra na app): tabela de resultados da tese a partir da base de dados.
+Teste (fica em experiments, não entra na app): tabela de resultados da tese a partir da base de dados.
 
-le os alinhamentos feitos com a escolha automatica (com selection_reason) e, de cada caso, o mais recente
-(--todos para todos). so le a bd: nao grava nada nela.
+Lê os alinhamentos feitos com a escolha automática (com selection_reason) e, de cada caso, o mais recente
+(--todos para todos). Só lê a BD: não grava nada nela.
 
-mostra no terminal a escolhida de cada caso, zona e corpo todo lado a lado, e grava numa pasta nova
-assets\resultados\<ultimo caso>_<data>_<hora>\ (uma fotografia dos resultados naquele momento):
+Mostra no terminal a escolhida de cada caso, zona e corpo todo lado a lado, e grava numa pasta nova
+assets\resultados\<último caso>_<data>_<hora>\ (uma fotografia dos resultados naquele momento):
   escolhidas.csv  -> 1 linha por alinhamento: escolhida, consenso, zona e corpo todo, intervalo, avisos
-  tentativas.csv  -> as tentativas todas desses alinhamentos (para boxplots e testes estatisticos), com o
-                     motivo de paragem do icp (lido do json de cada tentativa) e a distancia a escolhida
-  deslocamentos.csv -> quanto o scan muda de sitio entre cada par de tentativas (rms, mm, so na zona):
-                     a mesma conta do consenso (pipeline/selection.py). obriga a ler o scan de cada caso
+  tentativas.csv  -> as tentativas todas desses alinhamentos (para boxplots e testes estatísticos), com o
+                     motivo de paragem do ICP (lido do JSON de cada tentativa) e a distância à escolhida
+  deslocamentos.csv -> quanto o scan muda de sítio entre cada par de tentativas (RMS, mm, só na zona):
+                     a mesma conta do consenso (pipeline/selection.py). Obriga a ler o scan de cada caso
                      (~40 s por caso); --rapido salta esta parte
-os csv usam ; e virgula decimal (abrem bem no excel em portugues).
+Os CSV usam ; e vírgula decimal (abrem bem no Excel em português).
 
-uso (na pasta do projeto):
+Uso (na pasta do projeto):
   python -m experiments.results_table [--todos] [--rapido] [--sem-exclusoes]
 
-CASO1 e CASO2 (desenvolvimento) e CASO7 (excluido pelo protocolo) ficam de fora (--sem-exclusoes para os ver).
-A zona de cada caso aparece como automatica ou manual (CASO15 e CASO26): nos CSV, coluna zona_tipo, para os
-resultados da zona manual irem para uma linha a parte, fora dos agregados.
+CASO1 e CASO2 (desenvolvimento) e CASO7 (excluído pelo protocolo) ficam de fora (--sem-exclusoes para os ver).
+A zona de cada caso aparece como automática ou manual (CASO15 e CASO26): nos CSV, coluna zona_tipo, para os
+resultados da zona manual irem para uma linha à parte, fora dos agregados.
 """
 import argparse
 import csv
@@ -35,17 +35,17 @@ from config import get_connection
 from crc.add_asset import get_assets_dir, get_project_root
 
 
-# Fora da tabela dos resultados: desenvolvimento (CASO1, CASO2) e excluido pelo protocolo (CASO7)
+# Fora da tabela dos resultados: desenvolvimento (CASO1, CASO2) e excluído pelo protocolo (CASO7)
 EXCLUIDOS = {"CASO1", "CASO2", "CASO7"}
 
 
+# "manual" se a zona foi definida à mão (método "manual" nos dois planos), senão "automática".
 def _zona_tipo(run):
-    """"manual" se a zona foi definida a mao (metodo "manual" nos dois planos), senao "automatica"."""
     return "manual" if "manual" in (run["right_method"], run["left_method"]) else "automatica"
 
 
+# Ordena CASO1, CASO2, …, CASO10 pelo número (e não por texto: CASO10 viria antes de CASO2).
 def _chave_caso(caso):
-    """Ordena CASO1, CASO2, …, CASO10 pelo número (e não por texto: CASO10 viria antes de CASO2)."""
     numeros = re.findall(r"\d+", caso or "")
     return (int(numeros[-1]) if numeros else 0, caso or "")
 
@@ -54,15 +54,15 @@ def _metodo_fino(receita):
     return receita.split("+", 1)[1] if receita and "+" in receita else receita
 
 
+# Número para o CSV com vírgula decimal (vazio se não houver).
 def _num(valor, casas=2):
-    """Número para o CSV com vírgula decimal (vazio se não houver)."""
     if valor is None:
         return ""
     return f"{float(valor):.{casas}f}".replace(".", ",")
 
 
+# A matriz 4x4 da tentativa, guardada na BD como JSON (vazia nas que falharam).
 def _matriz(valor):
-    """A matriz 4x4 da tentativa, guardada na BD como JSON (vazia nas que falharam)."""
     if valor is None:
         return None
     if isinstance(valor, (bytes, bytearray)):
@@ -70,9 +70,9 @@ def _matriz(valor):
     return np.array(json.loads(valor) if isinstance(valor, str) else valor, dtype=np.float64)
 
 
+# Porque é que o ICP parou, lido do JSON da tentativa (não está na BD).
+# Nos alinhamentos novos está em resultado.motivo_paragem; nos de antes, em resultado.detalhe.info_fino.
 def _motivo_paragem(json_link):
-    """Porque é que o ICP parou, lido do JSON da tentativa (não está na BD).
-    Nos alinhamentos novos está em resultado.motivo_paragem; nos de antes, em resultado.detalhe.info_fino."""
     if not json_link:
         return None
     caminho = Path(get_project_root()) / json_link
@@ -83,9 +83,9 @@ def _motivo_paragem(json_link):
     return resultado.get("motivo_paragem") or resultado.get("detalhe", {}).get("info_fino", {}).get("motivo_paragem")
 
 
+# Quanto o scan muda de sítio entre cada par de tentativas com sucesso (RMS, mm, nos pontos do scan que
+# caem na zona com a matriz da primeira do par) — a conta do consenso. Devolve [(receita a, receita b, mm)].
 def _deslocamentos(run, tentativas_run):
-    """Quanto o scan muda de sítio entre cada par de tentativas com sucesso (RMS, mm, nos pontos do scan que
-    caem na zona com a matriz da primeira do par) — a conta do consenso. Devolve [(receita a, receita b, mm)]."""
     from pipeline.scan_io import ler_scan
     from pipeline.zone import na_zona
     from pipeline.transforms import aplicar, deslocamento_rms

@@ -1,32 +1,32 @@
 r"""
-figuras da tese (4.3): a zona de avaliacao em varios casos (osso visto de frente, com os cortes desenhados).
+Figuras da tese (4.3): a zona de avaliação em vários casos (osso visto de frente, com os cortes desenhados).
 
-figuras:
+Figuras:
   zona_extremos : CASO19 (a % do scan na zona mais baixa) e CASO16 (a mais alta)
   zona_simetria : CASO6 (um plano por simetria)
-  zona_a2       : os casos com algum plano pela A2 (CASO4, 9, 12, 13, 16), para ver se o ponto esta no acromio
-  todos         : todos os casos com zona completa na bd (menos --excluir), em folhas de 4 paineis, para ver quais falharam
-  --casos CASOa,CASOb : so estes casos numa figura (zona_falhas), a que vai para a tese depois de veres os que falharam
+  zona_a2       : os casos com algum plano pela A2 (CASO4, 9, 12, 13, 16), para ver se o ponto está no acrómio
+  todos         : todos os casos com zona completa na BD (menos --excluir), em folhas de 4 painéis, para ver quais falharam
+  --casos CASOa,CASOb : só estes casos numa figura (zona_falhas), a que vai para a tese depois de identificadas as falhas
   --por_caso    : uma imagem por caso (zona_CASOn.png) na pasta "Imagens Zonas" do projeto, para ver os planos de todos
-                  os casos e perceber falhas. Grava cada imagem logo que o caso acaba e salta os que ja la estao
-                  (se parar, e so voltar a correr). Usa --excluir CASO1,CASO2,CASO7 para incluir tambem os de zona manual.
+                  os casos e perceber falhas. Grava cada imagem logo que o caso acaba e salta as que já lá estão
+                  (se parar, é só voltar a correr). Usa --excluir CASO1,CASO2,CASO7 para incluir também os de zona manual.
 
-- a zona de cada caso le-se da bd (ct_zone: os valores finais que a app usou, incluindo a simetria e a reserva).
-- o osso (HU > limiar do zone.py, sem mesa) visto de frente mostra as claviculas, as omoplatas, as costelas e a bacia.
-- pontos amarelos: o osso que deu cada plano (A = ponta de fora da clavicula; A2 = bordo de dentro do acromio),
-  calculados com o pipeline/zone.py e so desenhados se coincidirem com o plano guardado na bd (±3 mm). um plano por
-  simetria nao tem ponto: e o espelho do outro lado.
-- linha azul: crista iliaca; linhas vermelhas: planos sagitais; escurecido: o que fica fora da zona.
-- por baixo de cada painel: o metodo de cada plano.
+- A zona de cada caso lê-se da BD (ct_zone: os valores finais que a app usou, incluindo a simetria e a reserva).
+- O osso (HU > limiar do zone.py, sem mesa) visto de frente mostra as clavículas, as omoplatas, as costelas e a bacia.
+- Pontos amarelos: o osso que deu cada plano (A = ponta de fora da clavícula; A2 = bordo de dentro do acrómio),
+  calculados com o pipeline/zone.py e só desenhados se coincidirem com o plano guardado na BD (±3 mm). Um plano por
+  simetria não tem ponto: é o espelho do outro lado.
+- Linha azul: crista ilíaca; linhas vermelhas: planos sagitais; escurecido: o que fica fora da zona.
+- Por baixo de cada painel: o método de cada plano.
 
-so teste: nao entra na app nem na bd. so le a bd e a tc.
-grava png e pdf em assets\resultados\figuras_zona\ com a data e a hora no nome (nunca sobrescreve) e copia para a
-pasta Transferencias (Downloads) e para a pasta GRAFICOS FINAIS do projeto.
+Só teste: não entra na app nem na BD. Só lê a BD e a TC.
+Grava PNG e PDF em assets\resultados\figuras_zona\ com a data e a hora no nome (nunca sobrescreve) e copia para a
+pasta Transferências (Downloads) e para a pasta GRAFICOS FINAIS do projeto.
 
-uso (na pasta do projeto; ~4 min por caso a ler a tc):
-  python -m experiments.figura_zona_casos                 (as tres figuras)
-  python -m experiments.figura_zona_casos --figura a2     (so uma: extremos, simetria, a2 ou todos)
-  python -m experiments.figura_zona_casos --casos CASO4,CASO9    (so estes, figura zona_falhas)
+Uso (na pasta do projeto; ~4 min por caso a ler a TC):
+  python -m experiments.figura_zona_casos                 (as três figuras)
+  python -m experiments.figura_zona_casos --figura a2     (só uma: extremos, simetria, a2 ou todos)
+  python -m experiments.figura_zona_casos --casos CASO4,CASO9    (só estes, figura zona_falhas)
 """
 import argparse
 import shutil
@@ -55,8 +55,8 @@ LARGURA_X_MM = 520
 TOLERANCIA_PONTO_MM = 3.0
 
 
+# A zona guardada do caso, com a pasta da TC e a série (a mesma da pele).
 def _ler_zona(cursor, caso):
-    """A zona guardada do caso, com a pasta da TC e a série (a mesma da pele)."""
     cursor.execute(
         f"""
             SELECT z.complete, z.crest_z_mm, z.right_x_mm, z.left_x_mm, z.right_method, z.left_method,
@@ -79,8 +79,8 @@ def _ler_zona(cursor, caso):
     return zona
 
 
+# Lê a TC do caso e devolve a projeção do osso de frente, a grelha (extent) e os pontos dos planos.
 def _osso_e_pontos(zona):
-    """Le a tc do caso e devolve a projecao do osso de frente, a grelha (extent) e os pontos dos planos."""
     pasta = Path(get_project_root()) / zona["link"]
     series = listar_series(str(pasta))
     if zona["series_uid"] not in series:
@@ -108,8 +108,8 @@ def _osso_e_pontos(zona):
     return osso, extent, pontos
 
 
+# Fica só com os pontos que batem com um dos planos guardados na BD (±3 mm).
 def _pontos_que_coincidem(caso, zona, pontos):
-    """Fica so com os pontos que batem com um dos planos guardados na bd (±3 mm)."""
     planos = (float(zona["right_x_mm"]), float(zona["left_x_mm"]))
     ficam = []
     for p, rotulo in pontos:
@@ -121,8 +121,8 @@ def _pontos_que_coincidem(caso, zona, pontos):
     return ficam
 
 
+# Imagem RGBA (preto semitransparente) que cobre o que fica fora da zona, na mesma grelha (z, x).
 def mascara_fora(extent, forma, z_crista, x_dir, x_esq):
-    """Imagem RGBA (preto semitransparente) que cobre o que fica fora da zona, na mesma grelha (z, x)."""
     nz, nx = forma
     xs = np.linspace(extent[0], extent[1], nx)
     zs = np.linspace(extent[2], extent[3], nz)
@@ -214,7 +214,7 @@ def main():
     altura = max(float(z["head_z_mm"]) + MARGEM_ACIMA_CABECA_MM - (float(z["crest_z_mm"]) - MARGEM_ABAIXO_CRISTA_MM)
                  for z in zonas.values())
     if args.por_caso:
-        # Uma imagem por caso, gravada logo que o caso acaba (nao fica tudo na memoria); salta as que ja existem
+        # Uma imagem por caso, gravada logo que o caso acaba (não fica tudo na memória); salta as que já existem
         pasta = Path(get_project_root()) / "Imagens Zonas"
         pasta.mkdir(parents=True, exist_ok=True)
         for caso in casos:

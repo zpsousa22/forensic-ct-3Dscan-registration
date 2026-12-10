@@ -1,3 +1,4 @@
+"""Utilizadores da app: listar, criar, atualizar e alterar a própria password (guardada com hash bcrypt)."""
 import re
 import bcrypt
 import mysql.connector
@@ -29,7 +30,7 @@ def get_all_users():
         conn.close()
 
 
-# Função que insere um utilizador novo, com nome
+# Cria um utilizador (só o admin); a password guarda-se com hash. Devolve (ok, mensagem de erro)
 def insert_user(name, password, role, status_text):
     if not can(get_current_role(), "utilizadores_gerir"):
         return False, "Não tens permissão para gerir utilizadores."
@@ -64,8 +65,7 @@ def insert_user(name, password, role, status_text):
         cursor.close()
         conn.close()
 
-# Função que atualiza um utilizador existente, incluindo o nome
-# Se "password" vier vazio, mantém a password (hash) que já lá estava — só muda se vier um valor novo
+# Atualiza um utilizador (só o admin). Com a password vazia mantém a que já tinha; só muda se vier uma nova
 def update_user(user_id, name, password, role, status_text):
     if not can(get_current_role(), "utilizadores_gerir"):
         return False, "Não tens permissão para gerir utilizadores."
@@ -142,8 +142,7 @@ def update_user(user_id, name, password, role, status_text):
 
 
 
-# Função que permite a um utilizador alterar a própria password.
-# Valida a password atual contra o hash antes de aceitar a nova.
+# Deixa o utilizador alterar a própria password: confirma a atual contra o hash antes de aceitar a nova
 def change_own_password(user_id, current_password, new_password):
     if str(get_current_user()) != str(user_id):
         return False, "Só podes alterar a tua própria password."

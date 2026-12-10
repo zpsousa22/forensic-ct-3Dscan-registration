@@ -1,15 +1,15 @@
 """
-icp ponto-a-ponto: o calculo do passo (o ciclo esta no fine_base.py)
+ICP ponto-a-ponto: o cálculo do passo (o ciclo está no fine_base.py).
 
-dados pares (origem -> destino), encontra a rotacao e translacao que minimizam
-a soma das distancias ao quadrado. solucao exata por svd (metodo de kabsch).
+Dados pares (origem -> destino), encontra a rotação e a translação que minimizam a soma das distâncias
+ao quadrado. Solução exata por SVD (método de Kabsch).
 """
 import numpy as np
 
 
+# Devolve a matriz 4x4 que melhor leva os pontos 'origem' para cima dos 'destino'.
+# (As normais não são usadas: existem só para todos os resolvers se chamarem da mesma maneira.)
 def resolver_ponto_a_ponto(origem, destino, normais_destino=None, normais_origem=None):
-    """Devolve a matriz 4x4 que melhor leva os pontos 'origem' para cima dos 'destino'.
-    (As normais não são usadas: existem só para todos os resolvers se chamarem da mesma maneira.)"""
     centro_origem = origem.mean(axis=0)
     centro_destino = destino.mean(axis=0)
     # 1) A translação trata-se à parte: primeiro põe os dois centros um em cima do outro.

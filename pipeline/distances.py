@@ -1,13 +1,14 @@
-# distancias do scan alinhado a pele da tc
-# mede de ponto a superficie (ao triangulo mais proximo) e nao so ao vertice mais proximo
-# por isso da valores mais justos que o quality.py, que e so para guiar o alinhamento
+"""Distâncias do scan alinhado à pele da TC.
 
+Medem-se de cada ponto à superfície (ao triângulo mais próximo) e não só ao vértice mais próximo, por isso dão
+valores mais justos do que os do quality.py, que serve apenas para guiar o alinhamento.
+"""
 import numpy as np
 import open3d as o3d
 
 
+# Para cada ponto, a distância (mm) ao triângulo mais próximo da malha da TC.
 def distancia_a_superficie(pontos, vertices_tc, faces_tc):
-    """Para cada ponto, a distância (mm) ao triângulo mais próximo da malha da TC."""
     pontos = np.asarray(pontos, dtype=np.float64)
     vertices_tc = np.asarray(vertices_tc, dtype=np.float64)
     faces_tc = np.asarray(faces_tc, dtype=np.int64)
@@ -36,8 +37,8 @@ def distancia_a_superficie(pontos, vertices_tc, faces_tc):
     return cena.compute_distance(consulta).numpy().astype(np.float64)
 
 
+# Resume as distâncias em poucos números (todos em mm, menos as frações).
 def resumo_distancias(distancias):
-    """Resume as distâncias em poucos números (todos em mm, menos as frações)."""
     distancias = np.asarray(distancias, dtype=np.float64)
     if distancias.ndim != 1 or len(distancias) == 0:
         raise ValueError("distancias tem de ser um vetor não vazio")
@@ -49,12 +50,3 @@ def resumo_distancias(distancias):
         "fracao_ate_2mm": float((distancias <= 2).mean()),     # fração (0 a 1) de pontos "verdes"
         "fracao_ate_5mm": float((distancias <= 5).mean()),
     }
-
-# --- zona sobreposta: que pele do scan conta na avaliação (igual para os 9 métodos) ---
-# critérios congelados em 2026-10-09 (ver to-do), antes dos resultados a sério:
-# 1. fora: pele virada para a mesa (o scanner não a vê com o corpo deitado)
-# 2. fora: o que a TC não viu (fora do campo de reconstrução)   <- ainda por fazer
-
-    # Produto escalar = cosseno do ângulo entre a normal e a direção da mesa.
-    # Maior que cos(60°) = 0,5 -> a normal aponta para a mesa com menos de 60° de inclinação.
-

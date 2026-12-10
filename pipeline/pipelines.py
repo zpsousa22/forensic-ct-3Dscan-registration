@@ -1,9 +1,8 @@
 """
-receitas de alinhamento: que grosseiro + que fino, e a sequencia comum para todas
+Receitas de alinhamento: que grosseiro + que fino, e a sequência comum a todas.
 
-os parametros estao num so sitio e sao iguais para todas as receitas
-(senao a comparacao deixa de ser justa).
-PIPELINE_VERSION sobe sempre que algo muda os resultados - nunca misturar versoes.
+Os parâmetros estão num só sítio e são iguais para todas as receitas (senão a comparação deixa de ser justa).
+O PIPELINE_VERSION sobe sempre que algo muda os resultados: nunca se misturam versões.
 """
 import numpy as np
 from scipy.spatial import cKDTree
@@ -20,8 +19,8 @@ from pipeline.prepare import subamostrar, calcular_normais
 from pipeline.quality import avaliar
 from pipeline.transforms import aplicar
 
-PIPELINE_VERSION = "0.3"
 # 0.3 (2/11/2026): saiu o alarme de divergência do erro robusto no fine_base.icp (falsos alarmes).
+PIPELINE_VERSION = "0.3"
 
 PARAMETROS = {
     "voxel_mm": 3.0,                  # tamanho do cubo da simplificação
@@ -42,12 +41,11 @@ RECEITAS = {
     "pca+gicp": {"grosseiro": alinhar_pca, "fino": resolver_gicp, "precisa_normais": True, "precisa_normais_scan": True},
     "fpfh+gicp": {"grosseiro": alinhar_fpfh, "fino": resolver_gicp, "precisa_normais": True, "precisa_normais_scan": True},
 }
-# Cada receita diz só QUE peças usa. Acrescentar uma receita = acrescentar uma linha.   
+# Cada receita diz só QUE peças usa. Acrescentar uma receita = acrescentar uma linha.
 
 
-
+# Corre uma receita do princípio ao fim e devolve tudo o que interessa guardar.
 def correr(nome_receita, vertices_scan, vertices_tc, parametros=PARAMETROS, normais_vertices_tc=None, normais_vertices_scan=None):
-    """Corre uma receita do princípio ao fim e devolve tudo o que interessa guardar."""
     receita = RECEITAS[nome_receita]
     p = parametros
 

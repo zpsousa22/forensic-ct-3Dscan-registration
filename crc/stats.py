@@ -1,19 +1,20 @@
-# Estatísticas da app: contagens e números para o ecrã Estatísticas (UI/UI_stats.py).
-# Só lê a base de dados (não grava nada). Os alinhamentos de antes da escolha automática
-# (sem selection_reason) contam nos totais mas não na escolha nem nos gráficos.
-# Totais: todos os alinhamentos (uso da app). Escolha, método e mediana: um por caso, o alinhamento
-# mais recente com escolha automática (um caso alinhado duas vezes, como o CASO8, conta uma vez).
+"""Números do ecrã Estatísticas (UI/UI_stats.py). Só lê a base de dados, não grava nada.
+
+Totais: contam todos os alinhamentos. Escolha, método e mediana: contam um alinhamento por caso, o mais recente
+com escolha automática (um caso alinhado duas vezes conta uma). Os alinhamentos anteriores à escolha automática
+(sem selection_reason) entram nos totais mas não na escolha nem nos gráficos.
+"""
 from config import get_connection
 from crc.utils import CASE_TABLE, ASSET_TABLE, CT_TABLE, SCAN_TABLE, REGISTRATION_TABLE, REGISTRATION_RUN_TABLE, REGISTRATION_METRIC_TABLE
 
 
-#Função que diz o método fino de uma receita: 'fpfh+trim+curv' -> 'trim+curv'; 'pca+gicp' -> 'gicp'
+# Devolve o método fino de uma receita: 'fpfh+trim+curv' -> 'trim+curv', 'pca+gicp' -> 'gicp'
 # (pca+X e fpfh+X contam juntos, como no consenso)
 def _metodo_fino(receita):
     return receita.split("+", 1)[1] if receita and "+" in receita else receita
 
 
-#Função que devolve tudo o que o ecrã das Estatísticas mostra, num dicionário (ou None se não ligar à BD):
+# Devolve, num dicionário, tudo o que o ecrã Estatísticas mostra (ou None se não ligar à BD):
 #  totais: casos, casos_ativos, tc, scans, alinhamentos, duracao_media_s
 #  escolha: com_consenso, sem_consenso, sem_escolha (um por caso: o alinhamento mais recente com escolha automática)
 #  metodos: {método fino: n.º de casos em que foi escolhido} (o mesmo alinhamento de cada caso)

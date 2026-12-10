@@ -1,3 +1,4 @@
+"""Ecrã de gestão de utilizadores e operadores (só para o admin)."""
 import tkinter as tk
 from tkinter import ttk, messagebox
 
@@ -14,8 +15,8 @@ ROLE_OPTIONS = [
 ]
 
 
+# Ecrã de gestão (só admin): utilizadores e operadores. O botão do topo alterna entre as duas vistas.
 def show_users_page(parent):
-
     # Scrollable frame para permitir scroll vertical caso o conteúdo seja maior que a janela
     scrollable_frame = build_scrollable_frame(parent)
 
@@ -188,12 +189,12 @@ def show_users_page(parent):
         status_value_label.grid(row=0, column=0, sticky="w")
         render_action_buttons(status_text)
 
-    # Funções para obter os valores atuais do formulário
+    # Valores atuais do formulário
     def get_status_text():
         if form_mode.get() == "edit":
             return status_value_var.get().strip() or "Ativo"
         return combo_status.get().strip() or "Ativo"
-    
+
     def render_action_buttons(status_text=None):
         for widget in buttons_frame.winfo_children():
             widget.destroy()
@@ -257,7 +258,7 @@ def show_users_page(parent):
             empty_state_label.place(relx=0.5, rely=0.4, anchor="center")
         else:
             empty_state_label.place_forget()
-        
+
     def on_select_user(_event):
         selected = users_table.selection()
         if not selected:

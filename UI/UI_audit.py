@@ -1,3 +1,4 @@
+"""Ecrã Auditoria (só para o admin): consulta dos eventos registados pela aplicação."""
 import tkinter as tk
 from tkinter import ttk
 from datetime import date
@@ -10,6 +11,7 @@ from UI.UI_theme import FONT_TITLE
 YEAR_OPTIONS = [str(year) for year in range(2026, date.today().year + 1)]
 
 
+# Mostra os eventos de auditoria numa tabela, com filtros por caso, utilizador e datas
 def show_audit_page(parent):
     scrollable_frame = build_scrollable_frame(parent)
 
@@ -119,8 +121,8 @@ def show_audit_page(parent):
 
         if not rows:
             audit_table.insert(
-                "", 
-                tk.END, 
+                "",
+                tk.END,
                 values=("Sem resultados para os filtros aplicados", "", "", ""))
             return
         for index, row in enumerate(rows):

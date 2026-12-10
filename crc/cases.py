@@ -1,3 +1,4 @@
+"""Casos: listagem e criação. Cada caso corresponde a um cadáver e aos seus exames."""
 import mysql.connector
 from auth import get_current_user, get_current_role
 from crc.audit import log_audit_event
@@ -29,6 +30,7 @@ def get_all_cases():
         conn.close()
 
 
+# Cria um caso e a sua pasta em assets (só técnico e admin). Devolve (ok, mensagem de erro)
 def insert_case(user_id, process_number, age, sex, health_conditions, probable_cause, admission_date, status_text,
                 weight_kg=None, height_cm=None):
     if not can(get_current_role(), "casos_criar_editar"):
@@ -56,7 +58,7 @@ def insert_case(user_id, process_number, age, sex, health_conditions, probable_c
         conn.commit()
         case_id = cursor.lastrowid
         try:
-            create_case_folders(case_id, process_number) #Cria pasta do caso e subpastas de tipo
+            create_case_folders(case_id, process_number)  # pasta do caso e subpastas por tipo de exame
         except OSError as e:
             print("Erro ao criar pastas do caso:", e)
         log_audit_event(get_current_user(), case_id, f"Caso criado: processo '{process_number}' (ID {case_id})")

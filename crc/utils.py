@@ -1,4 +1,4 @@
-# Nomes das tabelas na base de dados, centralizados para não estarem repetidos em cada ficheiro
+"""Nomes das tabelas da base de dados, num só sítio para não se repetirem pelos ficheiros, e o conversor de estado."""
 CASE_TABLE = "Case"
 USER_TABLE = "user"
 ASSET_TABLE = "asset"

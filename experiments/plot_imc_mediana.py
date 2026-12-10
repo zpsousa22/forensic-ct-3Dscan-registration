@@ -1,25 +1,25 @@
 r"""
-teste (fica em experiments, nao entra na app): figura IMC vs mediana na zona da escolhida de cada caso.
-vai buscar tudo a bd (so le, nao grava nada nela): a escolhida de cada caso e a mediana na zona (mesmo caminho do
-results_table.py, o alinhamento mais recente de cada caso) e, de cada caso, peso, altura, autopsia e protese da anca.
+Teste (fica em experiments, não entra na app): figura IMC vs mediana na zona da escolhida de cada caso.
+Vai buscar tudo à BD (só lê, não grava nada nela): a escolhida de cada caso e a mediana na zona (mesmo caminho do
+results_table.py, o alinhamento mais recente de cada caso) e, de cada caso, peso, altura, autópsia e prótese da anca.
 
-cada caso e um ponto: x = IMC (peso / altura^2), y = mediana da distancia a pele da TC na zona (mm).
-cor = autopsiado ou nao. protese da anca (--pta): "asterisco" (CASO14*), "forma" (losango) ou "nenhum".
-a linha a 1 mm e a resolucao da TC. sem retas de regressao nem valores-p (poucos casos).
+Cada caso é um ponto: x = IMC (peso / altura^2), y = mediana da distância à pele da TC na zona (mm).
+Cor = autopsiado ou não. Prótese da anca (--pta): "asterisco" (CASO14*), "forma" (losango) ou "nenhum".
+A linha a 1 mm é a resolução da TC. Sem retas de regressão nem valores-p (poucos casos).
 
-onde le cada coisa:
+Onde lê cada coisa:
   peso, altura        -> case.weight_kg, case.height_cm
-  autopsia            -> case.health_conditions ("Autopsiado" / "Não Autopsiado")
-  protese da anca     -> procura "PTA" ou "prótese ... anca" no texto livre do caso (health_conditions,
-                         probable_cause) e nas observacoes do protocolo da TC e do scan (obs_*).
-                         o terminal mostra em que campo achou, para confirmares (CASO13, 14, 15 e 16 tem PTA).
-casos sem peso ou altura ficam de fora, com aviso. CASO1, CASO2 e CASO7 nao entram (--excluir).
+  autópsia            -> case.health_conditions ("Autopsiado" / "Não Autopsiado")
+  prótese da anca     -> procura "PTA" ou "prótese ... anca" no texto livre do caso (health_conditions,
+                         probable_cause) e nas observações do protocolo da TC e do scan (obs_*).
+                         O terminal mostra em que campo achou, para confirmar (CASO13, 14, 15 e 16 têm PTA).
+Casos sem peso ou altura ficam de fora, com aviso. CASO1, CASO2 e CASO7 não entram (--excluir).
 
-grava em assets\resultados\figuras_imc\ (nao sobrescreve: o nome leva a data e a hora):
+Grava em assets\resultados\figuras_imc\ (não sobrescreve: o nome leva a data e a hora):
   imc_vs_mediana_<pta>_<data>_<hora>.pdf / .png   a figura
-  imc_vs_mediana_dados_<data>_<hora>.csv          os dados usados (; e virgula decimal), para a tabela do anexo
+  imc_vs_mediana_dados_<data>_<hora>.csv          os dados usados (; e vírgula decimal), para a tabela do anexo
 
-uso (na pasta do projeto):
+Uso (na pasta do projeto):
   python -m experiments.plot_imc_mediana [--pta asterisco|forma|nenhum]
 """
 import argparse
@@ -50,8 +50,8 @@ def _normalizar(texto):
     return "".join(c for c in sem_acentos if not unicodedata.combining(c)).lower()
 
 
+# True/False pelo texto de "Condições de Saúde"; None se não disser.
 def _autopsiado(texto):
-    """True/False pelo texto de "Condições de Saúde"; None se não disser."""
     t = _normalizar(texto)
     if "nao autops" in t or "sem autops" in t:
         return False
@@ -60,14 +60,14 @@ def _autopsiado(texto):
     return None
 
 
+# (tem PTA, campos onde achou) a partir de {campo: texto}.
 def _com_pta(textos):
-    """(tem PTA, campos onde achou) a partir de {campo: texto}."""
     campos = [campo for campo, texto in textos.items() if PADRAO_PTA.search(_normalizar(texto))]
     return bool(campos), campos
 
 
+# {caso: dict} com peso, altura, autópsia e PTA, lidos da BD.
 def _caracteristicas():
-    """{caso: dict} com peso, altura, autópsia e PTA, lidos da BD."""
     conn = get_connection()
     if conn is None:
         raise SystemExit("Não foi possível ligar à base de dados.")
@@ -108,8 +108,8 @@ POSICOES = (((6, 4), "left"), ((6, -11), "left"), ((-6, 4), "right"), ((-6, -11)
             ((0, 9), "center"), ((0, -16), "center"))
 
 
+# Escreve o nome de cada caso na primeira posição que não bate noutro nome nem noutro ponto.
 def _escrever_nomes(fig, ax, pontos, modo):
-    """Escreve o nome de cada caso na primeira posição que não bate noutro nome nem noutro ponto."""
     fig.canvas.draw()
     renderer = fig.canvas.get_renderer()
     centros = [ax.transData.transform((p["imc"], p["mediana"])) for p in pontos]

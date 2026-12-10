@@ -1,3 +1,4 @@
+"""Ecrã Estatísticas: cartões e gráficos com os números de crc/stats.py."""
 import tkinter as tk
 from tkinter import ttk
 
@@ -16,7 +17,7 @@ LIMITE_MEDIANA_MM = 2.0  # condição mínima: mediana na zona <= 2 mm (pipeline
 ORDEM_METODOS = ["trim+curv", "trim", "gicp", "p2pl", "p2p"]
 
 
-#Função que cria um cartão branco com contorno, com título, e devolve o sítio onde se põe o conteúdo
+# Cria um cartão branco com contorno e título, e devolve o sítio onde se põe o conteúdo
 def _cartao(parent, titulo):
     cartao = tk.Frame(parent, bg=COLOR_SURFACE, highlightbackground=COLOR_BORDER, highlightthickness=1,
                       padx=14, pady=12)
@@ -25,7 +26,7 @@ def _cartao(parent, titulo):
     return cartao
 
 
-#Função que mete um gráfico do matplotlib dentro de um cartão
+# Mete um gráfico do matplotlib dentro de um cartão
 def _desenhar(cartao, figura):
     canvas = FigureCanvasTkAgg(figura, master=cartao)
     canvas.draw()
@@ -42,7 +43,7 @@ def _aviso_vazio(cartao, texto):
              anchor="w", justify="left").pack(fill="x", pady=(10, 4))
 
 
-#Ecrã das Estatísticas: totais, resultado da escolha automática, método escolhido e mediana na zona por caso.
+# Ecrã das Estatísticas: totais, resultado da escolha automática, método escolhido e mediana na zona por caso.
 # Só lê a base de dados (crc/stats.py). O botão Atualizar volta a calcular tudo.
 def show_stats_page(parent):
     pagina = build_scrollable_frame(parent)

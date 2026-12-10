@@ -1,20 +1,20 @@
 """
-icp ponto-a-plano: o calculo do passo (o ciclo esta no fine_base.py)
+ICP ponto-a-plano: o cálculo do passo (o ciclo está no fine_base.py).
 
-em vez de puxar cada ponto para cima do ponto da tc, so conta a distancia
-na direcao da normal da tc: o ponto pode escorregar ao longo da pele sem custo.
-isto tira o "chao" do ponto-a-ponto (o erro que nao desce abaixo do voxel).
+Em vez de puxar cada ponto para cima do ponto da TC, só conta a distância na direção da normal da TC:
+o ponto pode escorregar ao longo da pele sem custo. Isto tira o "chão" do ponto-a-ponto (o erro que não
+desce abaixo do voxel).
 
-com a rotacao o problema nao e linear; resolve-se fingindo que a rotacao
-de cada passo e pequena, e o ciclo do icp repete ate parar.
+Com a rotação o problema não é linear: resolve-se fingindo que a rotação de cada passo é pequena, e o ciclo
+do ICP repete até parar.
 """
 import numpy as np
 from scipy.spatial.transform import Rotation
 
 
+# Devolve a matriz 4x4 que melhor encosta os pontos 'origem' aos planos (destino, normal).
+# (normais_origem não é usada: existe só para todos os resolvers se chamarem da mesma maneira.)
 def resolver_ponto_a_plano(origem, destino, normais_destino, normais_origem=None):
-    """Devolve a matriz 4x4 que melhor encosta os pontos 'origem' aos planos (destino, normal).
-    (normais_origem não é usada: existe só para todos os resolvers se chamarem da mesma maneira.)"""
     centro = origem.mean(axis=0)
     p = origem - centro
     q = destino - centro

@@ -1,13 +1,10 @@
 """
-leitura da tc a partir da pasta dicom (ex: cd do hospital)
+Leitura da TC a partir da pasta DICOM (por exemplo, o CD do hospital).
 
-cada ficheiro dicom = um corte. o mesmo exame tem varias series misturadas
-na mesma pasta (topograma, filtro suave, filtro osso, reformatacoes,
-screen saves...) e separam-se pelo SeriesInstanceUID do cabecalho
-
-o dicomdir nao e usado, percorre-se a pasta toda e le-se cada ficheiro
-primeiro so os cabecalhos (rapido), pixels so da serie escolhida
-nunca se copiam dados do doente (nome, id...) para lado nenhum
+Cada ficheiro DICOM é um corte. O mesmo exame tem várias séries misturadas na mesma pasta (topograma,
+filtro suave, filtro de osso, reformatações...), separadas pelo SeriesInstanceUID do cabeçalho.
+O DICOMDIR não é usado: percorre-se a pasta toda e leem-se primeiro só os cabeçalhos (rápido) e os
+pixels apenas da série escolhida. Nunca se copiam dados do doente (nome, número...) para lado nenhum.
 """
 
 from pathlib import Path
@@ -16,44 +13,35 @@ from datetime import datetime
 from pipeline.errors import EspacamentoNaoUniforme, SerieInconsistente, GantryInclinada, ErroAlinhamento
 import pydicom
 from pydicom.errors import InvalidDicomError
-# pydicom = a biblioteca que sabe ler ficheiros DICOM.
 
 from pipeline.errors import FicheiroEmFalta
 
 
+# Percorre a pasta da TC, lê só os cabeçalhos e agrupa os ficheiros por série.
 def listar_series(pasta):
-    """Percorre a pasta da TC, lê só os cabeçalhos e agrupa os ficheiros por série."""
     pasta = Path(pasta)
     if not pasta.is_dir():
         raise FicheiroEmFalta(f"A pasta da TC não existe: {pasta}")
 
+    # código da série -> informação dessa série
     series = {}
-    # Dicionário: código da série -> informação dessa série.
 
+    # Num CD do hospital as imagens estão em subpastas (A\B\C...), por isso percorre-se tudo
     for caminho in pasta.rglob("*"):
-        # rglob("*") = todos os ficheiros desta pasta E das subpastas, a qualquer
-        # profundidade. Num CD do hospital as imagens estão escondidas em
-        # subpastas tipo A\B\C, por isso não basta olhar para o primeiro nível.
-
         if not caminho.is_file():
             continue
-        # Pastas não interessam, só ficheiros.
 
+        # Só o cabeçalho (stop_before_pixels), que é o que torna a função rápida.
+        # Os ficheiros que não são DICOM (visualizador, .INF...) dão erro e são ignorados.
         try:
             ds = pydicom.dcmread(caminho, stop_before_pixels=True)
         except (InvalidDicomError, OSError):
             continue
-        # Tenta ler como DICOM. stop_before_pixels=True = lê só o cabeçalho,
-        # pára antes da imagem. É isto que torna a função rápida.
-        # Se o ficheiro não for DICOM (o .exe do visualizador, o .INF, o Java),
-        # o pydicom dá erro e nós simplesmente passamos ao próximo.
-        # "try/except" = "tenta isto; se der este erro, faz aquilo em vez de rebentar".
 
+        # O DICOMDIR (índice do CD) é DICOM mas não tem série, por isso cai aqui e é ignorado
         uid = ds.get("SeriesInstanceUID")
         if uid is None:
             continue
-        # O código da série. O DICOMDIR (o índice do CD) é DICOM mas não tem
-        # série, por isso cai aqui e é ignorado — não confiamos nele.
 
         if uid not in series:
             series[uid] = {
@@ -65,26 +53,15 @@ def listar_series(pasta):
                 "ficheiros": [],
                 "exposicoes": [],
             }
-        # Primeira vez que vemos esta série: guarda a informação dela.
-        # .get("Nome", "") = vai buscar esse campo ao cabeçalho; se não existir,
-        # usa "" em vez de rebentar.
-        #   descricao  = o nome que o técnico deu (ex: "Corpo 1.0 suave")
-        #   modalidade = CT, MR, etc.
-        #   kernel     = o filtro de reconstrução (suave ou duro)
-        #   espessura  = espessura nominal do corte, em mm
-        #   tipo       = ex: ORIGINAL/PRIMARY/AXIAL, ou LOCALIZER (o topograma)
-        # Repara: NÃO guardamos nome nem dados do doente.
-
         series[uid]["ficheiros"].append(caminho)
-        # Junta este ficheiro à lista da sua série.
-
+        # O mAs de cada corte (com modulação automática da corrente, muda de corte para corte)
         series[uid]["exposicoes"].append(ds.get("Exposure"))
-        # O mAs deste corte (com modulação automática da corrente, muda de corte para corte)
 
-    return series   
+    return series
 
+
+# Lê a posição de cada corte e põe os ficheiros por ordem ao longo da pilha.
 def posicoes_dos_cortes(ficheiros, tolerancia=1e-4):
-    """Lê a posição de cada corte e põe os ficheiros por ordem ao longo da pilha."""
     posicoes = []
     orientacao = None
     for caminho in ficheiros:
@@ -94,32 +71,28 @@ def posicoes_dos_cortes(ficheiros, tolerancia=1e-4):
         esta = np.array([float(x) for x in ds.ImageOrientationPatient])
         if orientacao is None:
             orientacao = esta
-        elif np.abs(esta - orientacao).max() > tolerancia:                       
-            raise SerieInconsistente(                                             
-                f"O corte {caminho} tem orientação diferente do primeiro corte"   
-            )                                                                      
-        # Lê a orientação de TODOS os cortes e compara com a do primeiro
-        # A tolerância (0.0001) só serve para ignorar arredondamentos
+        elif np.abs(esta - orientacao).max() > tolerancia:
+            raise SerieInconsistente(
+                f"O corte {caminho} tem orientação diferente do primeiro corte"
+            )
 
     posicoes = np.array(posicoes)
     normal = np.cross(orientacao[:3], orientacao[3:])
     distancia = posicoes @ normal
     ordem = np.argsort(distancia)
     return distancia[ordem], posicoes[ordem], normal, [ficheiros[i] for i in ordem]
-    # Devolve as posições (já ordenadas) e a normal, porque a função seguinte precisa delas para ver a inclinação.
 
 
+# Calcula a distância real entre cortes, a partir das posições.
+#
+# NUNCA usar o SliceThickness como distância entre cortes. A espessura é
+# a largura de cada fatia; a distância é de quanto em quanto foram tiradas.
+# Em reconstruções sobrepostas são diferentes.
+#
+# Caso real (TC de teste, série "Corpo Inteiro PM"): SliceThickness = 1.25 mm,
+# distância real = 1.0 mm. Usar a espessura esticava o corpo 25%
+# (1,78 m -> 2,22 m) sem dar erro nenhum.
 def espacamento_entre_cortes(ficheiros, tolerancia_mm=0.01, angulo_max_graus=0.5):
-    """Calcula a distância real entre cortes, a partir das posições.
-
-    NUNCA usar o SliceThickness como distância entre cortes. A espessura é
-    a largura de cada fatia; a distância é de quanto em quanto foram tiradas.
-    Em reconstruções sobrepostas são diferentes.
-
-    Caso real (TC de teste, série "Corpo Inteiro PM"): SliceThickness = 1.25 mm,
-    distância real = 1.0 mm. Usar a espessura esticava o corpo 25%
-    (1,78 m -> 2,22 m) sem dar erro nenhum.
-    """
     distancia, posicoes, normal, ordenados = posicoes_dos_cortes(ficheiros)
     passos = np.diff(distancia)
 
@@ -133,22 +106,19 @@ def espacamento_entre_cortes(ficheiros, tolerancia_mm=0.01, angulo_max_graus=0.5
             f"{passos.min():.3f} e {passos.max():.3f} mm"
         )
 
-    direcao_pilha = posicoes[-1] - posicoes[0]                                    
-    direcao_pilha = direcao_pilha / np.linalg.norm(direcao_pilha)                 
-    # A direção em que a pilha avança: do primeiro corte para o último.
-    # Dividir pelo comprimento (norm) deixa-a com tamanho 1, só a direção.
+    direcao_pilha = posicoes[-1] - posicoes[0]
+    direcao_pilha = direcao_pilha / np.linalg.norm(direcao_pilha)
+    # Ângulo entre a direção em que a pilha avança (do primeiro corte ao último) e a normal dos cortes:
+    # 0° se a pilha está direita. O min(..., 1.0) evita que arredondamentos façam o arccos dar erro.
 
-    cosseno = abs(direcao_pilha @ normal)                                         
-    angulo = np.degrees(np.arccos(min(cosseno, 1.0)))                             
-    # O ângulo entre as duas direções. Se a pilha está direita, dá 0°.
-    # O min(…, 1.0) protege contra arredondamentos tipo 1.0000000002,
-    # que fariam o arccos dar erro.
+    cosseno = abs(direcao_pilha @ normal)
+    angulo = np.degrees(np.arccos(min(cosseno, 1.0)))
 
-    if angulo > angulo_max_graus:                                                 
-        raise GantryInclinada(                                                    
-            f"A pilha de cortes avança inclinada {angulo:.2f} graus em relação "  
-            f"aos cortes (gantry inclinada?)"                                     
-        )                                                                         
+    if angulo > angulo_max_graus:
+        raise GantryInclinada(
+            f"A pilha de cortes avança inclinada {angulo:.2f} graus em relação "
+            f"aos cortes (gantry inclinada?)"
+        )
 
     return {
         "espacamento_mm": mediana,
@@ -156,30 +126,25 @@ def espacamento_entre_cortes(ficheiros, tolerancia_mm=0.01, angulo_max_graus=0.5
         "comprimento_mm": distancia[-1] - distancia[0],
         "min_mm": passos.min(),
         "max_mm": passos.max(),
-        "inclinacao_graus": angulo,                                               
+        "inclinacao_graus": angulo,
         "ficheiros_ordenados": ordenados,
     }
 
 
+# Lê os pixels da série e monta o volume 3D em unidades Hounsfield (HU).
 def ler_volume(ficheiros):
-    """Lê os pixels da série e monta o volume 3D em unidades Hounsfield (HU)."""
     info = espacamento_entre_cortes(ficheiros)
     ordenados = info["ficheiros_ordenados"]
-    # Aproveita a função anterior: verifica o espaçamento E dá a ordem certa.
 
     primeiro = pydicom.dcmread(ordenados[0])
     linhas, colunas = int(primeiro.Rows), int(primeiro.Columns)
     pixel = [float(x) for x in primeiro.PixelSpacing]
-    # Tamanho da imagem (ex: 512 x 512) e tamanho de cada pixel em mm (ex: 0.9 x 0.9).
-    # Lidos do primeiro corte; os outros têm de ser iguais.
+    # (tamanho da imagem e do pixel lidos do primeiro corte; os outros têm de ser iguais)
 
     volume = np.empty((len(ordenados), linhas, colunas), dtype=np.float32)
-    # Reserva o bloco 3D de uma vez: (cortes, linhas, colunas).
-    # float32 = números com casas decimais, 4 bytes cada.
 
     for i, caminho in enumerate(ordenados):
         ds = pydicom.dcmread(caminho)
-        # Desta vez SEM stop_before_pixels: lê a imagem também.
 
         if (int(ds.Rows), int(ds.Columns)) != (linhas, colunas) or [float(x) for x in ds.PixelSpacing] != pixel:
             raise SerieInconsistente(f"O corte {caminho} tem tamanho ou pixel diferente dos outros")
@@ -187,54 +152,52 @@ def ler_volume(ficheiros):
         declive = float(ds.get("RescaleSlope", 1))
         intercecao = float(ds.get("RescaleIntercept", 0))
         volume[i] = ds.pixel_array * declive + intercecao
-        # pixel_array = a imagem do corte (512 x 512 valores crus).
-        # Converte para HU e põe na posição i da pilha.
-        # O declive e a interceção leem-se em CADA corte, porque podem variar.
+        # Converte para HU; o declive e a interceção leem-se em cada corte porque podem variar
 
     return {
         "hu": volume,
         "espacamento_mm": (info["espacamento_mm"], pixel[0], pixel[1]),
-        # (entre cortes, entre linhas, entre colunas) — pela mesma ordem do volume.
+        # (entre cortes, entre linhas, entre colunas), pela mesma ordem do volume
         "origem_mm": [float(x) for x in primeiro.ImagePositionPatient],
-        # Onde fica no espaço o canto do primeiro corte.
+        # posição no espaço do canto do primeiro corte
         "orientacao": [float(x) for x in primeiro.ImageOrientationPatient],
         "frame_of_reference": str(primeiro.get("FrameOfReferenceUID", "")),
-        # Código do "sistema de coordenadas" do exame. Séries da mesma
-        # aquisição partilham-no — útil mais tarde.
+        # sistema de coordenadas do exame (partilhado pelas séries da mesma aquisição)
     }
 
 
-
+# Converte um valor do DICOM num número; devolve None se não existir ou não for número.
 def _numero(valor):
-    """Converte um valor do DICOM num número; devolve None se não existir ou não for número."""
     try:
         return float(valor)
     except (TypeError, ValueError):
         return None
 
+
+# Média dos valores que existem (ignora os vazios), com 2 casas; None se não houver nenhum.
 def _media(valores):
-    """Média dos valores que existem (ignora os vazios), com 2 casas; None se não houver nenhum."""
     validos = [v for v in valores if v is not None]
     return round(sum(validos) / len(validos), 2) if validos else None
 
+
+# Junta a data e a hora da aquisição num datetime (ou None se faltar).
+# Usa AcquisitionDate/Time; se não houver, SeriesDate/Time; por fim StudyDate/Time.
 def _data_hora(ds):
-    """Junta a data e a hora da aquisição num datetime (ou None se faltar).
-    Usa AcquisitionDate/Time; se não houver, SeriesDate/Time; por fim StudyDate/Time."""
     data = ds.get("AcquisitionDate") or ds.get("SeriesDate") or ds.get("StudyDate")
     hora = ds.get("AcquisitionTime") or ds.get("SeriesTime") or ds.get("StudyTime")
     if not data or not hora:
         return None
     hora = str(hora).split(".")[0].ljust(6, "0")[:6]
-    # A hora vem tipo "112355.123" ou "1123": fica só HHMMSS
+    # a hora vem tipo "112355.123" ou "1123": fica só HHMMSS
     try:
         return datetime.strptime(f"{data}{hora}", "%Y%m%d%H%M%S")
     except ValueError:
         return None
 
 
+# Parâmetros técnicos de cada série da pasta, para guardar na BD (tabela ct_series).
+# Lê só cabeçalhos. Nunca devolve dados do doente (nome, n.º, data de nascimento).
 def resumo_series(pasta):
-    """Parâmetros técnicos de cada série da pasta, para guardar na BD (tabela ct_series).
-    Lê só cabeçalhos. Nunca devolve dados do doente (nome, n.º, data de nascimento)."""
     resumo = []
     for uid, s in listar_series(pasta).items():
         ds = pydicom.dcmread(s["ficheiros"][0], stop_before_pixels=True)
@@ -245,8 +208,8 @@ def resumo_series(pasta):
                 espacamento = float(espacamento_entre_cortes(s["ficheiros"])["espacamento_mm"])
             except (ErroAlinhamento, AttributeError, ValueError):
                 espacamento = None
-        # Espaçamento real só nas séries axiais. Se a série tiver um problema de geometria
-        # (corte em falta, gantry inclinada...), fica vazio e a série não pode ser escolhida.
+        # Espaçamento real só nas séries axiais. Se a geometria tiver um problema (corte em falta,
+        # gantry inclinada...), fica vazio e a série não pode ser escolhida.
 
         pixel = ds.get("PixelSpacing")
         modelo = " ".join(str(x) for x in (ds.get("Manufacturer", ""), ds.get("ManufacturerModelName", "")) if x)
@@ -278,11 +241,11 @@ ESPESSURA_MAX_MM = 1.25
 ESPACAMENTO_MAX_MM = 1.0
 
 
+# Escolhe a série para extrair a pele. Devolve (series_uid, aviso).
+# Obrigatório: TC, original e axial, kernel de tecidos moles, espaçamento constante.
+# Preferência: cumprir o protocolo, depois cortes mais finos, depois mais cortes.
+# series_uid é None se nenhuma servir; aviso é None se estiver tudo conforme.
 def escolher_serie_superficie(resumo):
-    """Escolhe a série para extrair a pele. Devolve (series_uid, aviso).
-    Obrigatório: TC, original e axial, kernel de tecidos moles, espaçamento constante.
-    Preferência: cumprir o protocolo, depois cortes mais finos, depois mais cortes.
-    series_uid é None se nenhuma servir; aviso é None se estiver tudo conforme."""
     candidatas = [
         s for s in resumo
         if s["modality"] == "CT"

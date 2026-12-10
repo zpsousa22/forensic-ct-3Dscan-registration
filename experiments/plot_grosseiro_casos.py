@@ -1,19 +1,19 @@
 r"""
-teste (fica em experiments, nao entra na app): fitness a 20 mm do alinhamento grosseiro, PCA e FPFH, por caso.
-le o tentativas.csv, o escolhidas.csv e o deslocamentos.csv que o results_table.py ja gravou (sem --rapido);
-nao le a bd nem os scans.
+Teste (fica em experiments, não entra na app): fitness a 20 mm do alinhamento grosseiro, PCA e FPFH, por caso.
+Lê o tentativas.csv, o escolhidas.csv e o deslocamentos.csv que o results_table.py já gravou (sem --rapido);
+não lê a BD nem os scans.
 
-figura (grosseiro_fitness.png): dois grupos (PCA / FPFH), um ponto por caso, com o numero do caso, pela mesma ordem
+Figura (grosseiro_fitness.png): dois grupos (PCA / FPFH), um ponto por caso, com o número do caso, pela mesma ordem
   de casos nos dois grupos.
-  PCA (azul): uma fitness por caso; ponto cheio = o PCA ficou virado, ponto oco = nao ficou.
-       virado = as quatro receitas PCA terminaram a mais de 100 mm (deslocamento RMS) da tentativa escolhida.
+  PCA (azul): uma fitness por caso; ponto cheio = o PCA ficou virado, ponto oco = não ficou.
+       Virado = as quatro receitas PCA terminaram a mais de 100 mm (deslocamento RMS) da tentativa escolhida.
   FPFH (laranja): cada caso tem uma fitness por receita (o grosseiro corre de novo em cada receita);
-       mostra-se a mediana das cinco execucoes.
-  linha tracejada a 20 % = limite da validacao do alinhamento grosseiro (nunca ativada).
+       mostra-se a mediana das cinco execuções.
+  Linha tracejada a 20 % = limite da validação do alinhamento grosseiro (nunca ativada).
 
---tese: grava tambem pdf (nome com _tese) e copia png e pdf para a pasta Transferencias (Downloads).
+--tese: grava também PDF (nome com _tese) e copia PNG e PDF para a pasta Transferências (Downloads).
 
-uso (na pasta do projeto):
+Uso (na pasta do projeto):
   python -m experiments.plot_grosseiro_casos [--pasta assets\resultados\<pasta>] [--excluir CASO1,CASO2,CASO7] [--tese]
 """
 import argparse
@@ -33,8 +33,8 @@ LIMITE_GROSSEIRO_PCT = 20.0
 RECEITAS_PCA = ("pca+p2p", "pca+p2pl", "pca+trim", "pca+gicp")
 
 
+# Deslocamento RMS entre cada receita PCA e a escolhida do caso.
 def _desloc_pca_escolhida(desloc, caso, alin, escolhida):
-    """Deslocamento RMS entre cada receita PCA e a escolhida do caso."""
     valores = []
     for d in desloc:
         if d["caso"] != caso or d["alinhamento"] != alin:
@@ -62,7 +62,7 @@ def figura_grosseiro(tentativas, desloc, escolhidas, caminho, tese=False):
     fig, ax = plt.subplots(figsize=(7.5, 6.5))
     xs = np.linspace(-0.46, 0.46, len(casos))
     for i, (x, caso) in enumerate(zip(xs, casos)):
-        # etiquetas alternadas por cima e por baixo do ponto, para os numeros vizinhos nao se sobreporem
+        # etiquetas alternadas por cima e por baixo do ponto, para os números vizinhos não se sobreporem
         deslocamento = (0, 7) if i % 2 == 0 else (0, -13)
         ax.plot(1 + x, pca[caso], "o", markersize=7, markerfacecolor=AZUL if virado[caso] else "white",
                 markeredgecolor=AZUL, zorder=3)

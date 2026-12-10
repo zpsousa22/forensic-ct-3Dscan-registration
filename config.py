@@ -1,10 +1,12 @@
+"""Configuração da ligação à base de dados MySQL (os dados vêm do ficheiro .env)."""
 import mysql.connector
 import os
 from dotenv import load_dotenv
 
 load_dotenv()
 
-#Função que lê a porta da BD do .env. Se faltar, usa a porta normal do MySQL (3306);
+
+# Lê a porta da BD do .env. Se faltar, usa a porta normal do MySQL (3306);
 # se não for um número, avisa no terminal e usa a 3306 na mesma, em vez de rebentar no arranque.
 def _read_port():
     valor = (os.getenv("DB_PORT") or "").strip()
@@ -26,7 +28,7 @@ config_db = {
 }
 
 
-#Função que abre a ligação à BD. Se não conseguir (MySQL desligado, password errada no .env...),
+# Abre a ligação à BD. Se não conseguir (MySQL desligado, password errada no .env...),
 # devolve None em vez de rebentar: as funções que a chamam já verificam "if conn is None"
 # e mostram "Não foi possível ligar à base de dados."
 def get_connection():

@@ -1,14 +1,11 @@
-# Perguntas do protocolo de aquisição (secção "Registos" do protocolo).
-#
-# Cada pergunta é Sim/Não. "Não" grava NULL na coluna respetiva; "Sim" grava a
-# nota escrita pelo utilizador. A nota é obrigatória, exceto nas perguntas de
-# OPTIONAL_NOTE: aí, se ficar vazia, grava-se o texto de EMPTY_NOTE_TEXT.
-# A coluna na BD é sempre "obs_" + código da pergunta, por isso o código aqui e
-# o nome da coluna andam sempre a par — ver db/migrations/ (001 e 002).
-#
-# Sempre que a lista de perguntas mudar, sobe-se o PROTOCOL_VERSION (e, se houver
-# perguntas novas, faz-se a migração com as colunas novas).
+"""Perguntas do protocolo de aquisição (secção "Registos" do protocolo) e a sua validação.
 
+Cada pergunta é Sim/Não. "Não" grava NULL na coluna respetiva; "Sim" grava a nota escrita pelo utilizador.
+A nota é obrigatória, exceto nas perguntas de OPTIONAL_NOTE: aí, se ficar vazia, grava-se EMPTY_NOTE_TEXT.
+A coluna na BD é sempre "obs_" + código da pergunta, por isso o código aqui e o nome da coluna andam a par
+(ver db/migrations/, 001 e 002). Quando a lista de perguntas mudar, sobe-se o PROTOCOL_VERSION e, se houver
+perguntas novas, faz-se uma migração com as colunas novas.
+"""
 # Versão das perguntas (v2 = protocolo de 29/10/2026). Grava-se em cada exame.
 PROTOCOL_VERSION = 2
 
@@ -56,22 +53,22 @@ RETIRED_LABELS = {
 LABELS = {**RETIRED_LABELS}
 LABELS.update({codigo: texto for lista in CHECKS.values() for codigo, texto in lista})
 
-#Função que devolve as perguntas de uma modalidade ("ct" ou "scan")
+# Devolve as perguntas de uma modalidade ("ct" ou "scan")
 def get_checks(media_type):
     return CHECKS.get(media_type, [])
 
 
-#Função que devolve o nome da coluna na BD para um código de pergunta
+# Devolve o nome da coluna na BD para um código de pergunta
 def column_for(code):
     return OBS_PREFIX + code
 
 
-#Função que devolve o texto de uma pergunta a partir do código
+# Devolve o texto de uma pergunta a partir do código
 def label_for(code):
     return LABELS.get(code, code)
 
 
-#Função que valida as respostas antes de gravar.
+# Valida as respostas antes de gravar.
 # `answers` é {codigo: {"resposta": "sim"|"nao"|"", "nota": texto}}.
 # Devolve (True, None) se estiver tudo bem, ou (False, mensagem) se faltar algo.
 def validate_answers(media_type, answers):
@@ -100,7 +97,7 @@ def validate_answers(media_type, answers):
     return True, None
 
 
-#Função que converte as respostas no dicionário {coluna: valor} que vai para o INSERT.
+# Converte as respostas no dicionário {coluna: valor} que vai para o INSERT.
 # "Não" fica None (NULL na BD); "Sim" fica com a nota já sem espaços à volta.
 # Nunca devolve string vazia — é isso que o CHECK da BD também impede.
 def to_columns(media_type, answers):
@@ -119,7 +116,7 @@ def to_columns(media_type, answers):
 REJECTION_CHECKS = {"corpo_nao_exposto", "fov_incompleto", "manipulacao"}
 
 
-#Função que resume as respostas de um exame num texto curto, para a coluna "Protocolo".
+# Resume as respostas de um exame num texto curto, para a coluna "Protocolo".
 # `notes` é {codigo: nota ou None}, como vem da BD. Sem versão = exame sem protocolo.
 def protocol_summary(protocol_version, notes):
     if protocol_version is None:

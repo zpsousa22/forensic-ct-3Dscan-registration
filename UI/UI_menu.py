@@ -1,3 +1,4 @@
+"""Menu principal da aplicação e navegação entre ecrãs."""
 import tkinter as tk
 from tkinter import ttk
 from UI.UI_popups import open_exam_popup, show_success, open_change_password_popup
@@ -9,6 +10,8 @@ from UI.UI_stats import show_stats_page
 from crc.permissions import can
 
 
+# Janela principal: barra de navegação (Início, Casos, Utilizadores, Auditoria, Estatísticas) e área central.
+# O que cada utilizador vê depende do seu role (crc/permissions.py).
 def run_menu(user):
     user_id, role, status = user
 
@@ -60,6 +63,7 @@ def run_menu(user):
         for widget in content_frame.winfo_children():
             widget.destroy()
 
+    # Cartão clicável da página inicial
     def create_action_card(parent, title, description, button_text, command):
         normal_bg = "#f4f6fb"
         hover_bg = "#e6ecfb"
@@ -194,7 +198,7 @@ def run_menu(user):
         clear_content()
         show_stats_page(content_frame)
 
-    #Botões da NavBar
+    # Botões da barra de navegação
     nav_buttons = {}
 
     def set_active_nav(name):

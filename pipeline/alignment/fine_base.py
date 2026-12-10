@@ -1,11 +1,9 @@
 """
-ciclo comum dos metodos finos (icp e variantes)
+Ciclo comum dos métodos finos (ICP e variantes).
 
-em cada iteracao: pares pelo ponto mais proximo -> descarta os mais longe que
-dist_max -> o 'resolver' calcula o passo -> aplica -> regista no historico.
-
-tres criterios de paragem, e fica registado qual terminou. o maximo de
-iteracoes e desistencia, nao convergencia. se divergir, falha alto.
+Em cada iteração: pares pelo ponto mais próximo, descarta os mais longe que dist_max, o "resolver" calcula
+o passo, aplica-se e regista-se no histórico. Há três critérios de paragem e fica registado qual terminou.
+O máximo de iterações é desistência, não convergência. Se divergir, falha alto.
 """
 import numpy as np
 from scipy.spatial import cKDTree
@@ -15,9 +13,9 @@ from pipeline.transforms import aplicar, decompor
 from pipeline.alignment.fine_trim import estimar_xi
 
 
+# Afina o alinhamento. 'resolver' é a função que calcula o passo (ex: resolver_ponto_a_ponto).
 def icp(pontos_scan, pontos_tc, matriz_inicial, resolver, dist_max_mm,
         max_iteracoes=100, tol_erro_mm=1e-4, tol_passo_mm=1e-3, tol_passo_graus=1e-4, normais_tc=None, normais_scan=None):
-    """Afina o alinhamento. 'resolver' é a função que calcula o passo (ex: resolver_ponto_a_ponto)."""
     arvore_tc = cKDTree(pontos_tc)
     # A TC não se mexe: a árvore faz-se UMA vez e serve para todas as iterações.
     #normais_tc só para métodos que precisam de normais (ponto-a-plano). Se não forem dadas, o resolver não as usa.
@@ -52,10 +50,9 @@ def icp(pontos_scan, pontos_tc, matriz_inicial, resolver, dist_max_mm,
             normais_scan_movidas = normais_scan @ matriz[:3, :3].T
             # As normais do scan rodam com ele (só a rotação: uma normal é uma direção, não um sítio).
             passo = resolver(movidos[validos], pontos_tc[pares], normais_tc[pares], normais_scan_movidas[validos])
-        # Cada ponto da TC tem a sua normal: o mesmo índice serve para os dois.     
+        # Cada ponto da TC tem a sua normal: o mesmo índice serve para os dois.
         matriz = passo @ matriz
         # 3) e 4) Calcula o passo e junta-o ao que já tínhamos.
-        # "passo @ matriz" = primeiro o que já estava, depois o passo novo.
 
         passo_mm, passo_graus = decompor(passo)
         historico.append({"iteracao": iteracao, "rmse_mm": rmse, "pares": n_pares,

@@ -1,12 +1,12 @@
 r"""
-figura do teste de recuperacao: taxa de sucesso em funcao do angulo, uma linha por metodo.
-so teste: nao entra na app nem na bd. le o csv do experiments/run_recovery.py.
-usa so csv + matplotlib (sem pandas, que nao esta no ambiente).
+Figura do teste de recuperação: taxa de sucesso em função do ângulo, uma linha por método.
+Só teste: não entra na app nem na BD. Lê o CSV do experiments/run_recovery.py.
+Usa só csv + matplotlib (sem pandas, que não está no ambiente).
 
-sucesso = o ensaio nao falhou e o erro (deslocamento rms) ficou abaixo de --limite_mm (5 mm, como no run_recovery).
-grava <nome>.pdf (para a tese) e <nome>.png na pasta do csv e copia-os para GRAFICOS FINAIS.
+Sucesso = o ensaio não falhou e o erro (deslocamento RMS) ficou abaixo de --limite_mm (5 mm, como no run_recovery).
+Grava <nome>.pdf (para a tese) e <nome>.png na pasta do CSV e copia-os para GRAFICOS FINAIS.
 
-uso:
+Uso:
   python -m experiments.plot_recovery --csv "assets\CASO2_10\recuperacao\recuperacao_fino_v03.csv"
 """
 import argparse

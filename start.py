@@ -1,3 +1,4 @@
+"""Arranque da aplicação: confirma que o mysql-connector e o tkinter estão instalados e chama o main()."""
 try:
     import mysql.connector
 except Exception:

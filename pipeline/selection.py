@@ -1,14 +1,14 @@
 """
-escolha automatica da tentativa (tema b, passos 5-7): entre as tentativas de um alinhamento,
-qual fica escolhida e porque. sem bd, sem interface, sem prints - so decide e devolve.
+Escolha automática da tentativa (tema B, passos 5-7): entre as tentativas de um alinhamento, qual fica escolhida
+e porquê. Sem BD, sem interface, sem prints: só decide e devolve.
 
-1. condicoes minimas (passo 5), medidas na zona: sucesso, nao parou por maximo de iteracoes,
-   >= 50 % dos pontos a <= 5 mm, mediana <= 2 mm. nenhuma passa -> "nenhuma tentativa valida", sem escolha.
-2. consenso (passo 6): tentativas que poem o scan no mesmo sitio (deslocamento rms na zona <= 2 mm entre
-   todas as do grupo), com pelo menos 2 metodos finos diferentes. nao ha -> escolhe-se na mesma, "sem consenso".
-3. desempate (passo 7): menor mediana na zona -> mais pontos a <= 2 mm -> grosseiro fpfh.
+1. Condições mínimas (passo 5), medidas na zona: sucesso, não parou por máximo de iterações, >= 50 % dos pontos
+   a <= 5 mm, mediana <= 2 mm. Se nenhuma passa: "nenhuma tentativa válida", sem escolha.
+2. Consenso (passo 6): tentativas que põem o scan no mesmo sítio (deslocamento RMS na zona <= 2 mm entre todas
+   as do grupo), com pelo menos 2 métodos finos diferentes. Se não há, escolhe-se na mesma, "sem consenso".
+3. Desempate (passo 7): menor mediana na zona, depois mais pontos a <= 2 mm, depois grosseiro FPFH.
 
-cada tentativa e um dicionario com: receita, status, motivo_paragem, matriz (4x4) e as metricas da zona
+Cada tentativa é um dicionário com: receita, status, motivo_paragem, matriz (4x4) e as métricas da zona
 (mediana_mm, ate2_pct, ate5_pct).
 """
 from itertools import combinations
@@ -18,27 +18,27 @@ import numpy as np
 from pipeline.transforms import aplicar, deslocamento_rms
 from pipeline.zone import na_zona
 
-ATE5_MIN_PCT = 50.0
 # >= 50 % dos pontos da zona a <= 5 mm (a maioria do tronco encosta).
-MEDIANA_MAX_MM = 2.0
+ATE5_MIN_PCT = 50.0
 # Mediana na zona <= 2 mm (~2 píxeis/cortes da TC).
-MOTIVO_DESISTIU = "maximo_de_iteracoes"
+MEDIANA_MAX_MM = 2.0
 # O ICP chegou ao limite de iterações sem convergir: desistiu, não pode ser escolhida.
-LIMITE_CONSENSO_MM = 2.0
+MOTIVO_DESISTIU = "maximo_de_iteracoes"
 # Duas tentativas concordam se o scan muda de sítio <= 2 mm (RMS, na zona) de uma para a outra.
-MIN_METODOS_CONSENSO = 2
+LIMITE_CONSENSO_MM = 2.0
 # Há consenso com pelo menos 2 métodos finos diferentes a concordar.
-EMPATE_MEDIANA_MM = 0.01
+MIN_METODOS_CONSENSO = 2
 # Medianas a menos disto contam como empatadas.
+EMPATE_MEDIANA_MM = 0.01
 
 
+# 'fpfh+trim+curv' -> 'trim+curv'; 'pca+gicp' -> 'gicp'. O consenso conta métodos finos, não receitas.
 def metodo_fino(receita):
-    """'fpfh+trim+curv' -> 'trim+curv'; 'pca+gicp' -> 'gicp'. O consenso conta métodos finos, não receitas."""
     return receita.split("+", 1)[1]
 
 
+# Lista dos motivos por que a tentativa chumba (vazia = passa).
 def condicoes_minimas(tentativa):
-    """Lista dos motivos por que a tentativa chumba (vazia = passa)."""
     motivos = []
     if tentativa["status"] != "sucesso":
         return [f"estado {tentativa['status']}"]
@@ -51,9 +51,9 @@ def condicoes_minimas(tentativa):
     return motivos
 
 
+# Tabela (n x n) de quanto o scan muda de sítio entre cada par de tentativas (mm, RMS, na zona).
+# Para o par (a, b) usam-se os pontos do scan que caem na zona com a matriz de a.
 def deslocamentos(tentativas, pontos_scan, zona):
-    """Tabela (n x n) de quanto o scan muda de sítio entre cada par de tentativas (mm, RMS, na zona).
-    Para o par (a, b) usam-se os pontos do scan que caem na zona com a matriz de a."""
     n = len(tentativas)
     tabela = np.zeros((n, n))
     for i, j in combinations(range(n), 2):
@@ -64,10 +64,10 @@ def deslocamentos(tentativas, pontos_scan, zona):
     return tabela
 
 
+# O maior grupo de tentativas válidas que concordam todas entre si (todas a <= LIMITE_CONSENSO_MM).
+# Prefere o grupo com mais métodos finos diferentes; depois o com mais tentativas.
+# Devolve (índices do grupo, métodos finos do grupo, há consenso?).
 def consenso(validas, tabela):
-    """O maior grupo de tentativas válidas que concordam todas entre si (todas a <= LIMITE_CONSENSO_MM).
-    Prefere o grupo com mais métodos finos diferentes; depois o com mais tentativas.
-    Devolve (índices do grupo, métodos finos do grupo, há consenso?)."""
     melhor, chave_melhor = [], (-1, -1)
     for tamanho in range(len(validas), 0, -1):
         for grupo in combinations(range(len(validas)), tamanho):
@@ -81,8 +81,8 @@ def consenso(validas, tabela):
     return melhor, metodos, len(metodos) >= MIN_METODOS_CONSENSO
 
 
+# Passo 7: menor mediana na zona -> mais pontos a <= 2 mm -> grosseiro FPFH. Devolve (escolhida, critério).
 def desempatar(candidatas):
-    """Passo 7: menor mediana na zona -> mais pontos a <= 2 mm -> grosseiro FPFH. Devolve (escolhida, critério)."""
     menor = min(c["mediana_mm"] for c in candidatas)
     empatadas = [c for c in candidatas if c["mediana_mm"] - menor < EMPATE_MEDIANA_MM]
     if len(empatadas) == 1:
@@ -97,9 +97,9 @@ def desempatar(candidatas):
     return escolhida, f"empate total (mediana {menor:.2f} mm, {maior:.1f} % a <= 2 mm); grosseiro FPFH"
 
 
+# Aplica os passos 5-7. Devolve um dicionário com a escolhida (ou None), a razão em texto
+# (vai para selection_reason) e o caminho até lá (chumbadas, tabela, grupo).
 def escolher(tentativas, pontos_scan, zona):
-    """Aplica os passos 5-7. Devolve um dicionário com a escolhida (ou None), a razão em texto
-    (vai para selection_reason) e o caminho até lá (chumbadas, tabela, grupo)."""
     chumbadas = {t["receita"]: condicoes_minimas(t) for t in tentativas}
     chumbadas = {r: m for r, m in chumbadas.items() if m}
     validas = [t for t in tentativas if t["receita"] not in chumbadas]

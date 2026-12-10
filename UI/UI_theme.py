@@ -1,6 +1,7 @@
+"""Tema visual da aplicação: cores, tipos de letra e estilos dos widgets."""
 from tkinter import ttk
 
-# Paleta de cores da app — verde-água/teal escuro
+# Paleta de cores da app: verde-água (teal) escuro
 COLOR_BG = "#f4f7f7"             # fundo geral das janelas
 COLOR_SURFACE = "#ffffff"        # fundo de cards/tabelas/campos
 COLOR_PRIMARY = "#0f766e"        # teal escuro — botões, cabeçalhos, destaques
@@ -10,16 +11,16 @@ COLOR_TEXT = "#1e293b"           # texto principal
 COLOR_TEXT_MUTED = "#64748b"     # texto secundário
 COLOR_BORDER = "#cbd5e1"         # linhas/contornos
 
-# Tipografia da app — 4 estilos reutilizáveis, em vez de tamanhos soltos espalhados pelo código
+# Tipografia da app: 4 estilos reutilizáveis, em vez de tamanhos soltos espalhados pelo código
 FONT_TITLE = ("Segoe UI", 16, "bold")       # títulos de página: Home, Gestão de Casos, Gestão de Utilizadores, Auditoria
 FONT_SUBTITLE = ("Segoe UI", 12, "bold")    # cabeçalhos de secção: Lista de Casos, Novo Caso, cards, nome do caso, topo do menu
 FONT_BODY = ("Segoe UI", 10)                # texto normal
 FONT_CAPTION = ("Segoe UI", 10, "italic")   # texto secundário / estados vazios
 
 
+# Aplica a paleta de cores da app a esta janela (root). Chamar logo a seguir a cada tk.Tk() novo,
+# antes de criar os widgets dessa janela.
 def apply_theme(root):
-    """Aplica a paleta de cores da app a esta janela (root). Chamar logo a
-    seguir a cada tk.Tk() novo, antes de criar os widgets dessa janela."""
     style = ttk.Style(root)
     style.theme_use("clam")  # necessário para o Windows aceitar cores personalizadas
 

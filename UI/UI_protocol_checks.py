@@ -1,13 +1,14 @@
+"""Bloco de perguntas do protocolo de aquisição, partilhado pelos pop-ups de CT e de Scan."""
 import tkinter as tk
 from tkinter import ttk
 
 from crc.protocol_checks import get_checks
 
-#Bloco de perguntas Sim/Não do protocolo, para usar nos pop-ups de CT e de Scan.
+
+# Bloco de perguntas Sim/Não do protocolo, para usar nos pop-ups de CT e de Scan.
 # Nenhuma resposta vem pré-selecionada: a resposta tem de ser deliberada.
 # Responder "Sim" abre a caixa de nota; responder "Não" esconde-a.
 class ProtocolChecksFrame(ttk.LabelFrame):
-
     def __init__(self, parent, media_type, **kwargs):
         super().__init__(parent, text="Registo do protocolo", **kwargs)
         self.columnconfigure(0, weight=1)
@@ -15,7 +16,7 @@ class ProtocolChecksFrame(ttk.LabelFrame):
         self.media_type = None
         self.rebuild(media_type)
 
-    #Função que (re)constrói as perguntas — usada também quando se troca de CT para Scan
+    # (Re)constrói as perguntas; usa-se também quando se troca de CT para Scan
     def rebuild(self, media_type):
         for widget in self.winfo_children():
             widget.destroy()
@@ -70,7 +71,7 @@ class ProtocolChecksFrame(ttk.LabelFrame):
         else:
             campos["nota_frame"].grid_remove()
 
-    #Função que devolve as respostas no formato que o insert_asset_with_media espera
+    # Devolve as respostas no formato que o insert_asset_with_media espera
     def get_values(self):
         respostas = {}
         for codigo, campos in self._linhas.items():
@@ -80,7 +81,7 @@ class ProtocolChecksFrame(ttk.LabelFrame):
             }
         return respostas
 
-    #Função que preenche o bloco a partir do que está na BD: {codigo: nota ou None}
+    # Preenche o bloco a partir do que está na BD: {codigo: nota ou None}
     def set_values(self, valores):
         for codigo, campos in self._linhas.items():
             nota = valores.get(codigo)
@@ -93,8 +94,7 @@ class ProtocolChecksFrame(ttk.LabelFrame):
                 campos["var"].set("nao")
                 campos["nota_frame"].grid_remove()
 
-
-    #Função que bloqueia o bloco para só se poder ler (pop-up do protocolo).
+    # Bloqueia o bloco para só se poder ler (pop-up do protocolo).
     # Chamar DEPOIS do set_values: com a caixa de nota bloqueada já não se consegue escrever lá dentro.
     def set_read_only(self):
         for campos in self._linhas.values():

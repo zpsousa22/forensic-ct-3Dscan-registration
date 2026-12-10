@@ -20,11 +20,11 @@ from pipeline.zone import na_zona
 LIMIAR_HU = -500
 
 
+# Tira a pele da TC e guarda-a em STL. Se o STL já existir, lê-o em vez de o calcular.
+# Mesma sequência do export_ct_surface --sem_mesa: isolar_corpo (tira mesa, saco e coisas finas,
+# enche pulmões e gás) e marching cubes a -500 HU, sem as paredes falsas do campo de visão.
+# Se já houver o volume lido (a zona também precisa dele), passa-se em volume e não se lê outra vez.
 def pele_da_tc(ficheiros_serie, caminho_stl, volume=None):
-    """Tira a pele da TC e guarda-a em STL. Se o STL já existir, lê-o em vez de o calcular.
-    Mesma sequência do export_ct_surface --sem_mesa: isolar_corpo (tira mesa, saco e coisas finas,
-    enche pulmões e gás) e marching cubes a -500 HU, sem as paredes falsas do campo de visão.
-    Se já houver o volume lido (a zona também precisa dele), passa-se em volume e não se lê outra vez."""
     caminho_stl = Path(caminho_stl)
     if caminho_stl.exists():
         return trimesh.load(caminho_stl, process=False)
@@ -42,8 +42,8 @@ def pele_da_tc(ficheiros_serie, caminho_stl, volume=None):
     return malha
 
 
+# Os números de uma avaliação (scan todo ou zona), a partir das distâncias de cada ponto.
 def _metricas(d, pontos_pct):
-    """Os números de uma avaliação (scan todo ou zona), a partir das distâncias de cada ponto."""
     res = resumo_distancias(d)
     return {
         "pontos_pct": pontos_pct,
@@ -56,10 +56,10 @@ def _metricas(d, pontos_pct):
     }
 
 
+# Corre uma receita e mede as distâncias no scan todo e, com uma zona completa, só na zona.
+# Devolve um dicionário pronto a gravar; se a receita falhar, status = "falha" com o motivo.
+# Sem zona (ou sem pontos do scan dentro dela), resultado["zona"] = None.
 def alinhar(receita, malha_tc, scan, zona=None):
-    """Corre uma receita e mede as distâncias no scan todo e, com uma zona completa, só na zona.
-    Devolve um dicionário pronto a gravar; se a receita falhar, status = "falha" com o motivo.
-    Sem zona (ou sem pontos do scan dentro dela), resultado["zona"] = None."""
     inicio = time.time()
     resultado = {"receita": receita, "versao": PIPELINE_VERSION, "avisos": []}
 
@@ -118,10 +118,10 @@ ENCAIXE_P95_MAX_MM = 1.0
 # Caso 2 (5/11): mediana 0,009 mm, P95 0,03 mm; um encaixe errado dá milímetros ou centímetros.
 
 
+# Encaixa a exportação preenchida do Artec na simples (no caso 2 vinham a 501 mm uma da outra).
+# Devolve a matriz preenchido -> simples e quão bem encaixou (distância de cada ponto do simples
+# à superfície do preenchido já encaixado; devia dar quase zero). aceite = passou os dois limites.
 def encaixar_preenchido(caminho_simples, caminho_preenchido):
-    """Encaixa a exportação preenchida do Artec na simples (no caso 2 vinham a 501 mm uma da outra).
-    Devolve a matriz preenchido -> simples e quão bem encaixou (distância de cada ponto do simples
-    à superfície do preenchido já encaixado; devia dar quase zero). aceite = passou os dois limites."""
     from pipeline.scan_io import ler_scan
     import numpy as np
 

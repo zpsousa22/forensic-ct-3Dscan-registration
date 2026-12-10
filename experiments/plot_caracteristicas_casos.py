@@ -1,19 +1,19 @@
 r"""
-teste (fica em experiments, nao entra na app): figura da mediana na zona por caso, separada pelo estado de autopsia.
-le o escolhidas.csv que o results_table.py ja gravou (mediana na zona da escolhida de cada caso);
-nao le a bd nem os scans e nao mede nada de novo.
+Teste (fica em experiments, não entra na app): figura da mediana na zona por caso, separada pelo estado de autópsia.
+Lê o escolhidas.csv que o results_table.py já gravou (mediana na zona da escolhida de cada caso);
+não lê a BD nem os scans e não mede nada de novo.
 
-o estado de autopsia de cada caso esta no conjunto abaixo, copiado da lista de casos;
-se mudar (casos novos ate 30/11), atualizar aqui.
+O estado de autópsia de cada caso está no conjunto abaixo, copiado da lista de casos;
+se mudar (casos novos até 30/11), atualizar aí.
 
 --medida todo: o mesmo, com a mediana do scan todo (corpo inteiro) em vez da zona (caracteristicas_mediana_todo.png).
 
-figura (caracteristicas_mediana.png): dois grupos (nao autopsiados / autopsiados), um ponto por caso com o numero do caso;
-traco = mediana das medianas de cada grupo.
+Figura (caracteristicas_mediana.png): dois grupos (não autopsiados / autopsiados), um ponto por caso com o número do
+caso; traço = mediana das medianas de cada grupo.
 
---tese: sem titulo, grava tambem pdf (nome com _tese) e copia png e pdf para a pasta Transferencias (Downloads).
+--tese: sem título, grava também PDF (nome com _tese) e copia PNG e PDF para a pasta Transferências (Downloads).
 
-uso (na pasta do projeto):
+Uso (na pasta do projeto):
   python -m experiments.plot_caracteristicas_casos [--pasta assets\resultados\<pasta>] [--excluir CASO1,CASO2,CASO7] [--tese]
                                                   [--medida zona|todo]
 """
@@ -31,7 +31,7 @@ from experiments.plot_resultados_casos import (AZUL, CINZA, _chave_caso, _gravar
 
 AUTOPSIADOS = {"CASO1", "CASO2", "CASO5", "CASO6", "CASO7", "CASO8", "CASO10", "CASO12", "CASO13",
                "CASO18", "CASO20", "CASO21", "CASO22", "CASO23", "CASO24", "CASO25"}
-# Atualizado a 1/12 pela BD (CASO25 autopsiado, CASO26 nao; confere com imc_vs_mediana_dados).
+# Atualizado a 1/12 pela BD (CASO25 autopsiado, CASO26 não; confere com imc_vs_mediana_dados).
 
 
 MEDIDAS = {"zona": ("zona_mediana", "Mediana da distância na zona (mm)", "na zona"),
@@ -49,7 +49,7 @@ def figura_caracteristicas(escolhidas, caminho, tese=False, medida="zona"):
         if not pares:
             continue
         valores = [v for v, _ in pares]
-        # os pontos abrem-se em x por ordem de valor, para os numeros nao se sobreporem
+        # os pontos abrem-se em x por ordem de valor, para os números não se sobreporem
         xs = np.linspace(i - 0.28, i + 0.28, len(pares)) if len(pares) > 1 else [i]
         for j, (x, (v, caso)) in enumerate(zip(xs, pares)):
             ax.plot(x, v, "o", markersize=7, markerfacecolor=AZUL, markeredgecolor=AZUL, alpha=0.9, zorder=3)
@@ -104,7 +104,7 @@ def main():
     print(f"{len(escolhidas)} casos: {', '.join(c for c, _ in escolhidas)}")
     figura_caracteristicas(escolhidas, saida, args.tese, args.medida)
     if not args.tese:
-        # Também sem --tese: uma cópia do png nas Transferências (pedido do Zé, 26/11). Com --tese o _gravar já copia.
+        # Também sem --tese: uma cópia do PNG nas Transferências. Com --tese o _gravar já copia.
         transferencias = Path.home() / "Downloads"
         if transferencias.is_dir():
             shutil.copy2(saida, transferencias / saida.name)

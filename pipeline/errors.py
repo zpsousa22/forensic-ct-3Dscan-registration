@@ -11,33 +11,46 @@ quando o código que os levanta for escrito.
 """
 
 
+# Base de todos os erros do alinhamento.
 class ErroAlinhamento(Exception):
-    """Base de todos os erros do alinhamento."""
+    pass
 
 
+# Um ficheiro de que dependemos não existe (OBJ, MTL, textura...).
 class FicheiroEmFalta(ErroAlinhamento):
-    """Um ficheiro de que dependemos não existe (OBJ, MTL, textura...)."""
+    pass
 
 
+# O ficheiro existe mas o conteúdo não serve (MTL vazio, sem textura...).
 class MalhaInvalida(ErroAlinhamento):
-    """O ficheiro existe mas o conteúdo não serve (MTL vazio, sem textura...)."""
+    pass
 
 
-
+# A distância entre cortes da TC não é constante (corte em falta, duplicado...).
 class EspacamentoNaoUniforme(ErroAlinhamento):
-    """A distância entre cortes da TC não é constante (corte em falta, duplicado...)."""
+    pass
 
+
+# Os cortes da série não têm todos o mesmo tamanho ou tamanho de pixel.
 class SerieInconsistente(ErroAlinhamento):
-    """Os cortes da série não têm todos o mesmo tamanho ou tamanho de pixel."""
+    pass
 
+
+# Os cortes da TC não estão todos alinhados.
 class GantryInclinada(ErroAlinhamento):
-    """Os cortes da TC não estão todos alinhados."""
+    pass
 
+
+# Dois eixos do corpo têm tamanho quase igual - o PCA não os consegue distinguir.
 class PCADegenerado(ErroAlinhamento):
-    """Dois eixos do corpo têm tamanho quase igual - o PCA não os consegue distinguir."""
+    pass
 
+
+# O ICP perdeu-se: os pares a menos de dist_max desapareceram (o scan fugiu da TC).
 class IcpDivergiu(ErroAlinhamento):
-    """O ICP perdeu-se: os pares a menos de dist_max desapareceram (o scan fugiu da TC)."""
+    pass
 
+
+# Depois do alinhamento grosseiro, o scan ficou longe demais da TC para o ICP começar.
 class GrosseiroFalhou(ErroAlinhamento):
-    """Depois do alinhamento grosseiro, o scan ficou longe demais da TC para o ICP começar."""
+    pass

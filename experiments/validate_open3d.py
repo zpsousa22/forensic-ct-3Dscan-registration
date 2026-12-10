@@ -1,21 +1,21 @@
 r"""
-validacao da implementacao propria do refinamento contra o open3d.
-teste para a tese, nao e usado pela app.
+Validação da implementação própria do refinamento contra o Open3D.
+Teste para a tese, não é usado pela app.
 
-para os tres metodos que o open3d tambem tem (p2p, p2pl, gicp), corre a nossa versao
-(pipeline/alignment) e a do open3d nas MESMAS entradas:
-  - as mesmas peles subamostradas a 3 mm e as mesmas normais (preparacao do pipeline);
-  - o mesmo ponto de partida (o grosseiro fpfh do pipeline, semente fixa);
-  - a mesma distancia maxima dos pares (50 mm);
-  - o mesmo numero de iteracoes (criterios de paragem desligados nos dois lados);
-  - no gicp, as mesmas covariancias por ponto (disco achatado na normal, epsilon 0,001).
-compara as duas matrizes finais: deslocamento rms dos pontos do scan entre as duas (mm)
-e diferenca de rotacao (graus).
+Para os três métodos que o Open3D também tem (p2p, p2pl, gicp), corre a nossa versão
+(pipeline/alignment) e a do Open3D nas mesmas entradas:
+  - as mesmas peles subamostradas a 3 mm e as mesmas normais (preparação do pipeline);
+  - o mesmo ponto de partida (o grosseiro FPFH do pipeline, semente fixa);
+  - a mesma distância máxima dos pares (50 mm);
+  - o mesmo número de iterações (critérios de paragem desligados nos dois lados);
+  - no GICP, as mesmas covariâncias por ponto (disco achatado na normal, epsilon 0,001).
+Compara as duas matrizes finais: deslocamento RMS dos pontos do scan entre as duas (mm)
+e diferença de rotação (graus).
 
-uso:
+Uso:
   python -m experiments.validate_open3d --pele "C:\...\assets\CASO2_10\Registration\pele_tc_CASO2_tc10.stl"
                                         --scan "C:\...\assets\CASO2_10\Scan\...\unfilled\simples.obj"
-acrescenta as linhas a assets\resultados\validacao_open3d.csv (coluna caso)
+Acrescenta as linhas a assets\resultados\validacao_open3d.csv (coluna caso)
 """
 import argparse
 import csv
@@ -40,8 +40,8 @@ from pipeline.transforms import deslocamento_rms, decompor
 reg = o3d.pipelines.registration
 
 
+# Nuvem do open3d com as mesmas coordenadas (e normais/covariâncias) que o nosso código usa.
 def nuvem(pontos, normais=None, covs=None):
-    """Nuvem do open3d com as mesmas coordenadas (e normais/covariâncias) que o nosso código usa."""
     n = o3d.geometry.PointCloud()
     n.points = o3d.utility.Vector3dVector(np.asarray(pontos, dtype=np.float64))
     if normais is not None:

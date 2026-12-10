@@ -1,5 +1,7 @@
-# confirma que o alarme de divergencia toca quando deve e so quando deve
+"""Testa o alarme de divergência do ICP: tem de tocar quando deve e só quando deve.
 
+Uso:  python -m tests.test_fine_base
+"""
 import numpy as np
 import trimesh
 
@@ -17,8 +19,8 @@ tc = np.asarray(forma.vertices)
 normais = np.asarray(forma.vertex_normals)
 
 
+# Um 'resolver' que de propósito empurra o scan 5 mm para o lado em cada volta.
 def resolver_estragado(origem, destino, *resto):
-    """Um 'resolver' que de propósito empurra o scan 5 mm para o lado em cada volta."""
     passo = np.eye(4)
     passo[:3, 3] = [5.0, 0, 0]
     return passo

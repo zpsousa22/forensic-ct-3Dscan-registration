@@ -1,15 +1,15 @@
 """
-teste de recuperacao, versao A: so o icp, a partir do zero, sem grosseiro.
+Teste de recuperação, versão A: só o ICP, a partir do zero, sem grosseiro.
 
-para cada angulo x repeticao: mexe o scan falso com um movimento conhecido
-(angulo fixo, eixo ao calhas, 20 mm numa direcao ao calhas) e corre os 4 finos.
-os 4 metodos levam EXATAMENTE os mesmos movimentos (justo).
+Para cada ângulo x repetição: mexe o scan falso com um movimento conhecido
+(ângulo fixo, eixo ao acaso, 20 mm numa direção ao acaso) e corre os 4 finos.
+Os 4 métodos levam exatamente os mesmos movimentos (justo).
 
-grava uma linha por ensaio num csv, logo a seguir a cada ensaio.
-se parar a meio (ou Ctrl+C), corre outra vez: salta o que ja esta no csv e continua.
+Grava uma linha por ensaio num CSV, logo a seguir a cada ensaio.
+Se parar a meio (ou Ctrl+C), corre-se outra vez: salta o que já está no CSV e continua.
 
-uso:  python -m experiments.run_recovery
-      python -m experiments.run_recovery --repeticoes 1 --angulos 0 30     (ensaio rapido)
+Uso:  python -m experiments.run_recovery
+      python -m experiments.run_recovery --repeticoes 1 --angulos 0 30     (ensaio rápido)
 """
 import argparse
 import csv

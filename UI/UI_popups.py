@@ -1,3 +1,4 @@
+"""Pop-ups da aplicação: operadores, exames, protocolo, alinhamentos, zona manual e password."""
 import os
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
@@ -16,7 +17,8 @@ from UI.UI_utils import DAY_OPTIONS, MONTH_OPTIONS, YEAR_OPTIONS, is_valid_passw
 from UI.UI_theme import FONT_BODY
 from UI.UI_protocol_checks import ProtocolChecksFrame
 
-#Funções de pop-ups para gestão de operadores
+
+# Pop-up para criar um operador
 def open_new_operator_dialog(parent, on_created):
     dialog = tk.Toplevel(parent)
     dialog.title("Novo Operador")
@@ -70,7 +72,9 @@ def open_new_operator_dialog(parent, on_created):
 
     ttk.Button(dialog, text="Guardar", command=on_save).grid(row=3, column=0, columnspan=2, pady=15)
 
-#POP UPS EXAMEs
+
+# Pop-up para adicionar um exame (CT ou Scan) a um caso: escolhe-se o caso, o operador, o tipo, os
+# ficheiros e responde-se às perguntas do protocolo. locked_case e locked_type fixam o caso e o tipo.
 def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
     operators = get_all_operators()
     if not operators:
@@ -172,7 +176,7 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
     unfilled_var = tk.StringVar(value="Nenhum ficheiro selecionado")
     filled_var = tk.StringVar(value="Nenhum ficheiro selecionado")
 
-    #Função que abre a janela para escolher uma exportação e guarda a escolha em "destino"
+    # Abre a janela para escolher uma exportação e guarda a escolha em "destino"
     def choose_scan_export(destino, texto_var, titulo):
         source = list(filedialog.askopenfilenames(
             title=titulo,
@@ -209,7 +213,7 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
 
     ttk.Separator(scan_frame, orient="horizontal").grid(row=4, column=0, columnspan=2, sticky="ew", padx=8, pady=8)
 
-    #Função que cria uma hora com duas listas, [HH] : [MM], e devolve as variáveis das duas
+    # Cria uma hora com duas listas, [HH] : [MM], e devolve as variáveis das duas
     def time_picker(row, text):
         ttk.Label(scan_frame, text=text).grid(row=row, column=0, sticky="w", padx=8, pady=4)
         frame = ttk.Frame(scan_frame)
@@ -230,7 +234,7 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
         scan_frame, from_=1, to=50, textvariable=scan_passes, width=5
     ).grid(row=7, column=1, sticky="w", padx=8, pady=(4, 8))
 
-    #Função que mostra a linha da TC ou o quadro do scan, consoante o tipo escolhido
+    # Mostra a linha da TC ou o quadro do scan, consoante o tipo escolhido
     def update_scan_fields():
         if type_options[type_var.get()] == "scan":
             scan_frame.grid()
@@ -241,7 +245,7 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
             for widget in (ct_title, ct_link_label, ct_button):
                 widget.grid()
 
-    #Função que devolve o texto onde se mostra o progresso da cópia (a linha da TC ou a do scan simples)
+    # Devolve o texto onde se mostra o progresso da cópia (a linha da TC ou a do scan simples)
     def source_var():
         return link_var if type_options[type_var.get()] == "ct" else unfilled_var
 
@@ -392,7 +396,8 @@ def open_exam_popup(parent, on_saved, locked_case=None, locked_type=None):
         dialog.destroy()
     dialog.protocol("WM_DELETE_WINDOW", ao_fechar)
 
-#Pop-up só de leitura com as respostas do protocolo de um exame (CT ou Scan)
+
+# Pop-up só de leitura com as respostas do protocolo de um exame (CT ou Scan)
 def open_protocol_view_popup(parent, asset_id, media_type):
     dados = get_exam_protocol(asset_id, media_type)
     if dados is None:
@@ -451,7 +456,8 @@ def open_protocol_view_popup(parent, asset_id, media_type):
 
     ttk.Button(dialog, text="Fechar", command=dialog.destroy).grid(row=3, column=0, pady=(8, 10))
 
-#Pop-up do alinhamento: escolhe-se a TC e o scan e corre-se as receitas todas numa thread,
+
+# Pop-up do alinhamento: escolhe-se a TC e o scan e corre-se as receitas todas numa thread,
 # com barra de progresso. A thread nunca mexe na janela: deixa recados numa caixa (queue)
 # e a janela vai lá buscá-los de 0,2 em 0,2 s.
 def open_registration_popup(parent, case_id, process_number, session_user_id, on_finished):
@@ -593,12 +599,13 @@ def open_registration_popup(parent, case_id, process_number, session_user_id, on
     alinhar_button = ttk.Button(dialog, text="Alinhar", command=alinhar_click)
     alinhar_button.grid(row=4, column=0, columnspan=2, pady=(6, 8))
 
+
 # Números com vírgula e as casas certas; "—" quando não há valor (ex.: tentativa que falhou)
 def _numero(valor, casas):
     return "—" if valor is None else f"{float(valor):.{casas}f}".replace(".", ",")
 
 
-#Pop-up do resumo de um alinhamento, para o perito: a tentativa escolhida, porquê, os números dela na zona
+# Pop-up do resumo de um alinhamento, para o perito: a tentativa escolhida, porquê, os números dela na zona
 # (tronco + cabeça), os avisos e os Modelos 3D. O botão "Ver as N tentativas" abre a tabela de todas.
 # Se faltar algum Modelo 3D (alinhamentos antigos, preenchido ainda por fazer, ficheiros apagados),
 # há um botão para o gravar.
@@ -790,7 +797,7 @@ def open_registration_attempts_popup(parent, registration_run_id, title, session
     # Enquanto se gravam os Modelos 3D a janela não fecha (a thread ainda precisa dela)
 
 
-#Pop-up para definir a zona à mão (zona automática incompleta): z da crista e x dos dois planos, em LPS e mm,
+# Pop-up para definir a zona à mão (zona automática incompleta): z da crista e x dos dois planos, em LPS e mm,
 # lidos na TC (Slicer: x_LPS = -x_RAS). Grava com método "manual"; depois é preciso alinhar outra vez.
 def _open_manual_zone_popup(parent, registration_run_id, on_saved):
     contexto = get_run_zone_context(registration_run_id)
@@ -856,7 +863,7 @@ def _open_manual_zone_popup(parent, registration_run_id, on_saved):
     dialog.bind("<Escape>", lambda _e: dialog.destroy())
 
 
-#Pop-up só de leitura com todas as tentativas (uma por receita) de um alinhamento e as métricas na zona.
+# Pop-up só de leitura com todas as tentativas (uma por receita) de um alinhamento e as métricas na zona.
 # As falhas ficam a vermelho e a escolhida a verde.
 def _open_attempts_table(parent, attempts, title):
     dialog = tk.Toplevel(parent)
@@ -905,6 +912,7 @@ def _open_attempts_table(parent, attempts, title):
     dialog.bind("<Escape>", lambda _e: dialog.destroy())
 
 
+# Janela de confirmação, com o texto dado
 def show_success(parent, message, title="Ação concluída com sucesso"):
     dialog = tk.Toplevel(parent)
     dialog.title(title)
@@ -921,6 +929,7 @@ def show_success(parent, message, title="Ação concluída com sucesso"):
     dialog.bind("<Return>", lambda _e: dialog.destroy())
 
 
+# Pop-up em que o utilizador altera a própria password (pede a atual e a nova duas vezes)
 def open_change_password_popup(parent, user_id, on_changed):
     dialog = tk.Toplevel(parent)
     dialog.title("Alterar Password")

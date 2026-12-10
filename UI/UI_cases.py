@@ -1,3 +1,4 @@
+"""Ecrã Casos: lista de casos com pesquisa e formulário para criar um caso novo."""
 import tkinter as tk
 from tkinter import messagebox, ttk
 from datetime import date
@@ -12,15 +13,13 @@ from UI.UI_utils import apply_zebra_tags, build_scrollable_frame, zebra_tag, is_
 
 SEX_OPTIONS = ["Masculino", "Feminino"]
 
+
+# Ecrã dos casos: lista com pesquisa; clicar num caso abre o detalhe. O formulário cria um caso novo.
 def show_cases_page(parent, user_id):
-    # =========================
-    # SCROLL SETUP
-    # =========================
+    # Página com scroll
     scrollable_frame = build_scrollable_frame(parent)
 
-    # =========================
-    # CONTEUDO
-    # =========================
+    # Conteúdo da página: a lista de casos e, noutra vista, o formulário de novo caso
 
     ttk.Label(
         scrollable_frame,
@@ -278,6 +277,7 @@ def show_cases_page(parent, user_id):
 
         return f"{year}-{month}-{day}"
 
+    # Preenche a tabela com as linhas dadas
     def render_cases(rows):
         for item_id in cases_table.get_children():
             cases_table.delete(item_id)
@@ -317,7 +317,8 @@ def show_cases_page(parent, user_id):
             empty_state_label.place(relx=0.5, rely=0.4, anchor="center")
         else:
             empty_state_label.place_forget()
-            
+
+    # Diz se algum campo da linha contém o texto pesquisado
     def matches_filter(row, query):
         if not query:
             return True
@@ -379,7 +380,7 @@ def show_cases_page(parent, user_id):
         form_page.pack_forget()
         list_page.pack(fill="both", expand=True, pady=(0, 15))
 
-     #Função que devolve o case_id da linha debaixo do rato, ou None se ali não houver um caso
+    # Devolve o case_id da linha debaixo do rato, ou None se ali não houver um caso
     # (cabeçalho, espaço vazio por baixo das linhas)
     def case_at(event):
         if cases_table.identify_region(event.x, event.y) != "cell":
@@ -398,6 +399,7 @@ def show_cases_page(parent, user_id):
         selected_case_id.set(case_id)
         open_case_detail()
 
+    # Valida o formulário e cria o caso
     def on_insert():
         process_number = entry_process.get().strip()
         age_text = entry_age.get().strip()
@@ -448,7 +450,7 @@ def show_cases_page(parent, user_id):
             messagebox.showerror("Erro ao inserir caso", error_message or "Não foi possível inserir o caso.")
 
     cases_table.bind("<<TreeviewSelect>>", on_select_case)
-     # Um clique numa linha abre o caso; a mãozinha mostra que se pode clicar
+    # Um clique numa linha abre o caso; a mãozinha mostra que se pode clicar
     cases_table.bind("<Motion>", on_cases_hover)
     cases_table.bind("<Leave>", lambda _e: cases_table.configure(cursor=""))
     cases_table.bind("<ButtonRelease-1>", on_case_click)

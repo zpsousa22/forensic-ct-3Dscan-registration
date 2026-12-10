@@ -1,8 +1,9 @@
+"""Cópia dos exames (TC e scans) para a pasta assets do caso e criação das pastas do caso."""
 import os, sys
 import shutil
 from datetime import datetime
 
-#Função para identificar o diretório do projeto
+# Devolve a pasta raiz do projeto
 def get_project_root():
     # Quando o programa é empacotado num .exe (PyInstaller), sys.frozen existe e é True.
     # Nesse caso, __file__ aponta para uma pasta temporária que muda a cada execução,
@@ -12,23 +13,23 @@ def get_project_root():
     # A correr como script normal (.py), __file__ é estável e podemos confiar nele.
     return os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
-#Função para identificar o diretório de assets
+# Devolve a pasta assets, dentro da pasta do projeto
 def get_assets_dir():
-    """Return assets directory located inside the project folder."""
     project_root = get_project_root()
     return os.path.join(project_root, "assets")
 
-#Função para criar a pasta do caso e as subpastas de tipo
+# Subpastas criadas em cada caso, uma por tipo de ficheiro
 MEDIA_SUBFOLDERS = ["CT", "Scan", "Registration", "Modelo3D"]
+
+# Cria a pasta do caso ("<n.º do processo>_<id do caso>") e as suas subpastas por tipo
 def create_case_folders(case_id, process_number):
-    """Cria a pasta do caso (nomeada 'processnumber_caseid') e as 4 subpastas de tipo."""
     folder_name = f"{process_number}_{case_id}"
     case_folder = os.path.join(get_assets_dir(), folder_name)
     for subfolder in MEDIA_SUBFOLDERS:
         os.makedirs(os.path.join(case_folder, subfolder), exist_ok=True)
     return case_folder
 
-#Função que verifia se o caminho de destino já existe e, se sim, cria um novo nome com timestamp
+# Se o caminho de destino já existir, devolve outro com a data e a hora no nome
 def _build_unique_destination(destination_path):
     if not os.path.exists(destination_path):
         return destination_path
@@ -38,7 +39,7 @@ def _build_unique_destination(destination_path):
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     return os.path.join(folder, f"{name}_{timestamp}{ext}")
 
-#Função que verifica se um ficheiro é DICOM: os ficheiros DICOM têm a palavra "DICM"
+# Diz se um ficheiro é DICOM: tem a palavra "DICM" logo a seguir aos primeiros 128 bytes
 def _is_dicom_file(path):
     try:
         with open(path, "rb") as f:
@@ -48,7 +49,7 @@ def _is_dicom_file(path):
         return False
 
 
-#Função que percorre uma pasta (e subpastas) e devolve (n.º de ficheiros DICOM, tamanho total em bytes)
+# Percorre uma pasta (e subpastas) e devolve (n.º de ficheiros DICOM, tamanho total em bytes)
 def _scan_dicom_folder(folder):
     n_dicom = 0
     total_bytes = 0
@@ -61,8 +62,8 @@ def _scan_dicom_folder(folder):
     return n_dicom, total_bytes
 
 
-#Função para copiar a pasta DICOM da TC para a pasta de assets do caso e devolver o caminho relativo.
-# A pasta é copiada inteira (com subpastas); os ficheiros lá dentro mantêm o nome original.
+# Copia a pasta DICOM da TC para a pasta assets do caso e devolve (ok, mensagem, caminho relativo).
+# Copia a pasta inteira, com subpastas, e os ficheiros mantêm o nome original.
 def copy_folder_to_assets(source_folder, case_id, process_number, media_type):
     if not source_folder:
         return False, "Nenhuma pasta selecionada.", None
@@ -100,8 +101,8 @@ def copy_folder_to_assets(source_folder, case_id, process_number, media_type):
     relative_destination = os.path.relpath(destination_path, get_project_root()).replace("\\", "/")
     return True, f"Pasta copiada com sucesso ({n_dicom} ficheiros DICOM).", relative_destination
 
-#Função que apaga uma cópia feita para assets/ (ficheiro ou pasta), a partir do caminho relativo gravado.
-# Usada quando a gravação na BD falha depois da cópia, para não ficar lixo em assets/.
+# Apaga uma cópia feita para assets (ficheiro ou pasta), a partir do caminho relativo gravado.
+# Usa-se quando a gravação na BD falha depois da cópia, para não ficar lixo em assets.
 def remove_copied_asset(relative_path):
     if not relative_path:
         return
@@ -114,8 +115,8 @@ def remove_copied_asset(relative_path):
     elif os.path.isfile(full_path):
         os.remove(full_path)
 
-#Função que lê um ficheiro de texto (OBJ ou MTL) e devolve os nomes de ficheiro que aparecem
-# a seguir a uma palavra-chave (ex.: "mtllib" no OBJ, "map_Kd" no MTL), em minúsculas
+# Lê um ficheiro de texto (OBJ ou MTL) e devolve, em minúsculas, os nomes de ficheiro que vêm a seguir
+# a uma palavra-chave (ex.: "mtllib" no OBJ, "map_Kd" no MTL)
 def _referenced_names(text_path, keyword):
     names = []
     with open(text_path, "r", encoding="utf-8", errors="ignore") as f:
@@ -130,8 +131,8 @@ def _referenced_names(text_path, keyword):
     return names
 
 
-#Função que confirma que os ficheiros escolhidos são um scan completo e do mesmo scan:
-# 1 OBJ, 1 MTL e as texturas PNG; o OBJ aponta para o MTL escolhido e o MTL para os PNG escolhidos.
+# Confirma que os ficheiros escolhidos são um scan completo e do mesmo scan: 1 OBJ, 1 MTL e as texturas PNG,
+# com o OBJ a apontar para o MTL escolhido e o MTL para os PNG escolhidos. Devolve (ok, mensagem de erro)
 def _check_scan_files(paths):
     objs = [p for p in paths if p.lower().endswith(".obj")]
     mtls = [p for p in paths if p.lower().endswith(".mtl")]
@@ -160,15 +161,15 @@ def _check_scan_files(paths):
     return True, None
 
 
-#Subpastas das duas exportações do scan (protocolo, 02/11/2026)
+# Subpastas das duas exportações do scan (protocolo de 02/11/2026)
 SCAN_UNFILLED_SUBFOLDER = "unfilled"   # sem preenchimento de buracos: é o que o alinhamento usa
 SCAN_FILLED_SUBFOLDER = "filled"       # com preenchimento de buracos: só para visualização
 
 
-#Função para copiar as duas exportações do scan (cada uma OBJ + MTL + PNG) para uma pasta própria em
-# assets/, cada exportação na sua subpasta, e devolver os caminhos relativos dos dois OBJ (simples, preenchido).
-# Os ficheiros mantêm o nome original (o OBJ e o MTL apontam uns para os outros pelo nome);
-# quem leva o nome novo é a pasta. As subpastas evitam choques quando o Artec dá o mesmo nome às duas.
+# Copia as duas exportações do scan (cada uma com OBJ, MTL e PNG) para uma pasta própria em assets, cada
+# exportação na sua subpasta, e devolve os caminhos relativos dos dois OBJ (simples, preenchido).
+# Os ficheiros mantêm o nome original (o OBJ e o MTL apontam um para o outro pelo nome); quem leva o nome
+# novo é a pasta. As subpastas evitam choques quando o Artec dá o mesmo nome às duas exportações.
 def copy_scan_to_assets(unfilled_paths, filled_paths, case_id, process_number, media_type):
     if not unfilled_paths or not filled_paths:
         return False, "Seleciona as duas exportações do scan: a simples e a preenchida.", None, None
@@ -210,7 +211,7 @@ def copy_scan_to_assets(unfilled_paths, filled_paths, case_id, process_number, m
         shutil.rmtree(destination_path, ignore_errors=True)
         return False, f"Erro ao copiar o scan: {exc}", None, None
 
-    #Caminho relativo do OBJ dentro da sua subpasta, com / em vez de \ (por causa do MySQL)
+    # Caminho relativo do OBJ dentro da sua subpasta, com / em vez de \ (por causa do MySQL)
     def relative_obj(subfolder, obj):
         obj_destination = os.path.join(destination_path, subfolder, os.path.basename(obj))
         return os.path.relpath(obj_destination, get_project_root()).replace("\\", "/")

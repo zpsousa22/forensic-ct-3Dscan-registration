@@ -1,3 +1,4 @@
+"""Funções de apoio da interface: scroll, validação de campos e abertura de ficheiros e pastas."""
 from datetime import date
 import os
 import tkinter as tk
@@ -9,7 +10,8 @@ DAY_OPTIONS = [f"{day:02d}" for day in range(1, 32)]
 MONTH_OPTIONS = [f"{month:02d}" for month in range(1, 13)]
 YEAR_OPTIONS = [str(year) for year in range(1900, date.today().year + 1)]
 
-#Função para criar frame scrollable
+
+# Cria uma área com scroll vertical dentro de parent e devolve o frame onde se põe o conteúdo
 def build_scrollable_frame(parent):
     canvas = tk.Canvas(parent)
     scrollbar = ttk.Scrollbar(parent, orient="vertical", command=canvas.yview)
@@ -34,19 +36,24 @@ def build_scrollable_frame(parent):
 
     return scrollable_frame
 
-# Função para aplicar cores alternadas (zebra) nas linhas de um Treeview
+
+# Aplica cores alternadas (zebra) às linhas de uma tabela (Treeview)
 def apply_zebra_tags(treeview):
     treeview.tag_configure("odd", background="#f3f6fa")
     treeview.tag_configure("even", background="#ffffff")
+
+
 def zebra_tag(index):
     return "even" if index % 2 == 0 else "odd"
 
-# Valida se o texto de idade está vazio (campo opcional) ou é um número inteiro razoável (0 a 130)
+
+# Diz se o texto da idade está vazio (campo opcional) ou é um número inteiro razoável (0 a 130)
 def is_valid_age(age_text):
     age_text = age_text.strip()
     if not age_text:
         return True
     return age_text.isdigit() and 0 <= int(age_text) <= 130
+
 
 # Lê um número com casas decimais (peso, altura), aceitando vírgula ou ponto.
 # Devolve (True, None) se estiver vazio (é opcional), (True, número) se for válido e estiver entre
@@ -68,11 +75,13 @@ def parse_measure(text, minimo, maximo):
 WEIGHT_RANGE = (1, 300)
 HEIGHT_RANGE = (30, 250)
 
-# Valida se o texto não excede o tamanho máximo permitido na coluna correspondente da BD
+
+# Diz se o texto cabe na coluna correspondente da BD
 def is_valid_length(text, max_length):
     return len(text) <= max_length
 
-# Valida se a password tem pelo menos 8 caracteres, 1 maiúscula, 1 minúscula e 1 número
+
+# Diz se a password tem pelo menos 8 caracteres, 1 maiúscula, 1 minúscula e 1 número
 def is_valid_password(password):
     if len(password) < 8:
         return False
@@ -81,9 +90,9 @@ def is_valid_password(password):
     has_digit = any(char.isdigit() for char in password)
     return has_upper and has_lower and has_digit
 
-# Abrir ficheiro externamente (a partir do caminho relativo guardado na BD)
-# com a caixa "Abrir com..." nativa do Windows, sem depender de nenhuma aplicação fixa.
-# Se o caminho for uma pasta (a TC), abre-a no Explorador
+
+# Abre um ficheiro (a partir do caminho relativo guardado na BD) com a caixa "Abrir com..." do Windows,
+# sem depender de nenhuma aplicação fixa. Se o caminho for uma pasta (a TC), abre-a no Explorador
 def open_file_external(relative_path):
     if not relative_path or relative_path == "Sem registos nesta fase":
         messagebox.showwarning("Visualizar", "Esta linha não tem ficheiro associado.")
@@ -103,7 +112,7 @@ def open_file_external(relative_path):
     os.startfile(absolute_path, "openas")
 
 
-# Abrir uma pasta no Explorador (a partir do caminho relativo guardado na BD)
+# Abre uma pasta no Explorador (a partir do caminho relativo guardado na BD)
 def open_folder_external(relative_path):
     if not relative_path:
         messagebox.showwarning("Abrir pasta", "Esta linha não tem pasta associada.")

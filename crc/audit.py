@@ -1,10 +1,14 @@
+"""Registo e consulta dos eventos de auditoria.
+
+Cada ação relevante (criar um caso, adicionar um exame, alinhar...) grava um evento. Só o administrador os consulta.
+"""
 from auth import get_current_role
 from crc.permissions import can
 from config import get_connection
 from crc.utils import AUDIT_TABLE
 
-# Função central que regista um evento de auditoria
-# asset_id, registration_id e model_3d_id são opcionais — só um deles é preenchido consoante o tipo de evento
+# Grava um evento de auditoria e devolve True se correu bem.
+# asset_id, registration_id e model_3d_id são opcionais: só se preenche aquele a que o evento diz respeito.
 def log_audit_event(user_id, case_id, action, asset_id=None, registration_id=None, model_3d_id=None):
     # A coluna "action" só aceita 255 caracteres: se o texto for maior, corta-se (com "…")
     # em vez de o evento falhar e se perder
@@ -34,8 +38,8 @@ def log_audit_event(user_id, case_id, action, asset_id=None, registration_id=Non
         conn.close()
 
 
-# Função que devolve os eventos de auditoria, do mais recente para o mais antigo
-# case_id, user_id, date_from e date_to são filtros opcionais — quando None, não filtram por esse campo
+# Devolve os eventos de auditoria, do mais recente para o mais antigo (só para quem pode ver a auditoria).
+# case_id, user_id, date_from e date_to são filtros opcionais: com None, não filtram por esse campo.
 def get_audit_events(case_id=None, user_id=None, date_from=None, date_to=None):
     if not can(get_current_role(), "audit_ver"):
         return []

@@ -1,3 +1,4 @@
+"""Operadores dos exames e dos alinhamentos, e a ligação de cada um ao seu utilizador da app."""
 import mysql.connector
 from auth import get_current_user
 from crc.audit import log_audit_event
@@ -25,7 +26,7 @@ def get_all_operators():
         cursor.close()
         conn.close()
 
-#Função para inserir um operador na base de dados
+# Cria um operador, ligado ou não a um utilizador. Devolve (ok, mensagem de erro)
 def insert_operator(name, user_id=None):
     conn = get_connection()
     if conn is None:
@@ -53,6 +54,7 @@ def insert_operator(name, user_id=None):
         cursor.close()
         conn.close()
 
+# Lista só o id e o nome dos utilizadores
 def get_all_users_basic():
     conn = get_connection()
     if conn is None:
@@ -74,8 +76,7 @@ def get_all_users_basic():
         cursor.close()
         conn.close()
 
-# Função que devolve o operador ligado ao user_id da sessão
-# Se ainda não existir nenhum operador ligado a este user, cria um automaticamente
+# Devolve o id do operador ligado ao utilizador; se ainda não existir, cria-o com o nome do utilizador
 def get_or_create_operator_for_user(user_id):
     conn = get_connection()
     if conn is None:

@@ -1,20 +1,20 @@
 r"""
-teste (fica em experiments, nao entra na app): valores proprios das duas peles e fitness das 4 orientacoes do PCA, por caso.
-nao grava nada na bd; so le. escreve um csv novo na pasta de resultados.
+Teste (fica em experiments, não entra na app): valores próprios das duas peles e fitness das 4 orientações do PCA,
+por caso. Não grava nada na BD; só lê. Escreve um CSV novo na pasta de resultados.
 
-para cada caso de teste (o alinhamento mais recente com escolha automatica; fora CASO1, CASO2 e CASO7):
-  1) le o scan e a pele da tc ja guardada (pele_tc_*.stl; se nao existir, o caso e saltado: nao a recalculo)
-  2) subamostra as duas peles como o pipeline (voxel de 3 mm) e corre o PCA
-  3) valores proprios: desvio-padrao ao longo de cada eixo (mm) e diferenca relativa entre eixos seguidos,
-     (l1-l2)/l1 e (l2-l3)/l2, em %, a mesma conta da regra de recusa dos 10 %, para a tc e para o scan
-  4) fitness a 20 mm das 4 orientacoes (h0 = nao virar; h1 = meia volta em torno do eixo longitudinal;
-     h2 e h3 = meia volta em torno dos outros dois) e qual o PCA escolheu
-  5) orientacao correta = a hipotese cuja rotacao fica mais perto (em graus) da rotacao da tentativa escolhida
-     pela app; virado = o PCA escolheu outra que nao a correta
+Para cada caso de teste (o alinhamento mais recente com escolha automática; fora CASO1, CASO2 e CASO7):
+  1) Lê o scan e a pele da TC já guardada (pele_tc_*.stl; se não existir, o caso é saltado: não a recalcula).
+  2) Subamostra as duas peles como o pipeline (voxel de 3 mm) e corre o PCA.
+  3) Valores próprios: desvio-padrão ao longo de cada eixo (mm) e diferença relativa entre eixos seguidos,
+     (l1-l2)/l1 e (l2-l3)/l2, em %, a mesma conta da regra de recusa dos 10 %, para a TC e para o scan.
+  4) Fitness a 20 mm das 4 orientações (h0 = não virar; h1 = meia volta em torno do eixo longitudinal;
+     h2 e h3 = meia volta em torno dos outros dois) e qual o PCA escolheu.
+  5) Orientação correta = a hipótese cuja rotação fica mais perto (em graus) da rotação da tentativa escolhida
+     pela app; virado = o PCA escolheu outra que não a correta.
 
-csv (; e virgula decimal): pca_hipoteses.csv na pasta de resultados. tempo: ~1 min por caso (leitura do scan).
+CSV (; e vírgula decimal): pca_hipoteses.csv na pasta de resultados. Tempo: ~1 min por caso (leitura do scan).
 
-uso (na pasta do projeto):
+Uso (na pasta do projeto):
   python -m experiments.pca_hipoteses_casos [--pasta assets\resultados\<pasta>]
 """
 import argparse
@@ -44,8 +44,8 @@ def _num(valor, casas=1):
     return "" if valor is None else f"{float(valor):.{casas}f}".replace(".", ",")
 
 
+# Desvio-padrão ao longo dos 3 eixos (mm) e as diferencas relativas entre eixos seguidos (%).
 def _eixos(pontos):
-    """Desvio-padrao ao longo dos 3 eixos (mm) e as diferencas relativas entre eixos seguidos (%)."""
     _, _, sd = eixos_principais(pontos, separacao_minima=0.0)  # 0: nao recusa, so mede
     lam = sd ** 2
     return sd, [100 * (lam[i] - lam[i + 1]) / lam[i] for i in range(2)]

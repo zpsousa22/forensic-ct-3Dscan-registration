@@ -1,27 +1,27 @@
 """
-alinhamento grosseiro por fpfh + ransac
+Alinhamento grosseiro por FPFH + RANSAC.
 
-1. simplifica muito as duas peles (voxel de 10 mm): para o grosseiro chega, e fica rapido
-2. fpfh: em cada ponto, uma "impressao digital" da forma da pele a volta
-   (como as normais dos vizinhos se inclinam umas em relacao as outras)
-3. emparelha pontos do scan e da tc com impressoes digitais parecidas -
-   muitos pares estao errados (ha muita pele parecida)
-4. ransac: tira 3 pares ao calhas, calcula a posicao que eles dao,
-   conta quantos outros pares concordam; repete muitas vezes; fica a melhor
+1. Simplifica muito as duas peles (voxel de 10 mm): para o grosseiro chega e fica rápido.
+2. FPFH: em cada ponto, uma "impressão digital" da forma da pele à volta (como as normais dos vizinhos
+   se inclinam umas em relação às outras).
+3. Emparelha pontos do scan e da TC com impressões digitais parecidas; muitos pares estão errados
+   (há muita pele parecida).
+4. RANSAC: tira 3 pares ao acaso, calcula a posição que eles dão e conta quantos outros pares concordam;
+   repete muitas vezes e fica com a melhor.
 
-ao contrario do pca, nao depende da forma global do corpo nem adivinha o sentido dos eixos.
-o fpfh e o ransac sao os do open3d (pecas de base, como as normais): o grosseiro nao tem
-ciclo nosso para instrumentar.
+Ao contrário do PCA, não depende da forma global do corpo nem adivinha o sentido dos eixos.
+O FPFH e o RANSAC são os do Open3D (peças de base, como as normais): o grosseiro não tem ciclo nosso para
+instrumentar.
 """
 import numpy as np
 import open3d as o3d
 
 VOXEL_MM = 10.0   # simplificação só para o grosseiro (o ICP continua a usar a de 3 mm)
-SEMENTE = 0       # o ransac tira pares ao calhas: semente fixa para ser repetível
+SEMENTE = 0       # o ransac tira pares ao acaso: semente fixa para ser repetível
 
 
+# Nuvem do open3d com normais, simplificada por voxel (as normais são a média do cubo).
 def nuvem_simplificada(pontos, normais, voxel_mm):
-    """Nuvem do open3d com normais, simplificada por voxel (as normais são a média do cubo)."""
     nuvem = o3d.geometry.PointCloud()
     nuvem.points = o3d.utility.Vector3dVector(np.asarray(pontos, dtype=np.float64))
     nuvem.normals = o3d.utility.Vector3dVector(np.asarray(normais, dtype=np.float64))
@@ -32,15 +32,15 @@ def nuvem_simplificada(pontos, normais, voxel_mm):
     # deixa de ter comprimento 1, por isso normaliza-se no fim.
 
 
+# Uma impressão digital FPFH (33 números) por ponto, com vizinhos até 5 x voxel.
 def impressoes_digitais(nuvem, voxel_mm):
-    """Uma impressão digital FPFH (33 números) por ponto, com vizinhos até 5 x voxel."""
     return o3d.pipelines.registration.compute_fpfh_feature(
         nuvem, o3d.geometry.KDTreeSearchParamHybrid(radius=5 * voxel_mm, max_nn=100))
 
 
+# Devolve a matriz do alinhamento grosseiro por FPFH + RANSAC e a informação da votação.
 def alinhar_fpfh(pontos_scan, pontos_tc, limiar_mm, normais_scan, normais_tc,
                  voxel_mm=VOXEL_MM, semente=SEMENTE):
-    """Devolve a matriz do alinhamento grosseiro por FPFH + RANSAC e a informação da votação."""
     scan = nuvem_simplificada(pontos_scan, normais_scan, voxel_mm)
     tc = nuvem_simplificada(pontos_tc, normais_tc, voxel_mm)
 
