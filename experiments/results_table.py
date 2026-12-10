@@ -15,7 +15,11 @@ assets\resultados\<ultimo caso>_<data>_<hora>\ (uma fotografia dos resultados na
 os csv usam ; e virgula decimal (abrem bem no excel em portugues).
 
 uso (na pasta do projeto):
-  python -m experiments.results_table [--todos] [--rapido]
+  python -m experiments.results_table [--todos] [--rapido] [--sem-exclusoes]
+
+CASO1 e CASO2 (desenvolvimento) e CASO7 (excluido pelo protocolo) ficam de fora (--sem-exclusoes para os ver).
+A zona de cada caso aparece como automatica ou manual (CASO15 e CASO26): nos CSV, coluna zona_tipo, para os
+resultados da zona manual irem para uma linha a parte, fora dos agregados.
 """
 import argparse
 import csv
@@ -29,6 +33,15 @@ import numpy as np
 
 from config import get_connection
 from crc.add_asset import get_assets_dir, get_project_root
+
+
+# Fora da tabela dos resultados: desenvolvimento (CASO1, CASO2) e excluido pelo protocolo (CASO7)
+EXCLUIDOS = {"CASO1", "CASO2", "CASO7"}
+
+
+def _zona_tipo(run):
+    """"manual" se a zona foi definida a mao (metodo "manual" nos dois planos), senao "automatica"."""
+    return "manual" if "manual" in (run["right_method"], run["left_method"]) else "automatica"
 
 
 def _chave_caso(caso):
@@ -96,7 +109,7 @@ def _deslocamentos(run, tentativas_run):
     return pares
 
 
-def _ler(todos):
+def _ler(todos, sem_exclusoes=False):
     conn = get_connection()
     if conn is None:
         raise SystemExit("Não foi possível ligar à base de dados.")
@@ -128,6 +141,8 @@ def _ler(todos):
             """
         )
         runs = cursor.fetchall()
+        if not sem_exclusoes:
+            runs = [run for run in runs if run["caso"] not in EXCLUIDOS]
         if not todos:
             por_caso = {}
             for run in runs:
@@ -177,10 +192,11 @@ METRICAS = (("mediana", "median_mm", 2), ("rms", "rms_mm", 2), ("p95", "p95_mm",
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--todos", action="store_true", help="todos os alinhamentos (por defeito: o mais recente de cada caso)")
+    parser.add_argument("--sem-exclusoes", action="store_true", help="inclui CASO1, CASO2 e CASO7")
     parser.add_argument("--rapido", action="store_true", help="sem os deslocamentos (não lê os scans)")
     args = parser.parse_args()
 
-    runs, tentativas = _ler(args.todos)
+    runs, tentativas = _ler(args.todos, args.sem_exclusoes)
     if not runs:
         raise SystemExit("Ainda não há alinhamentos com escolha automática.")
     escolhidas = [t for t in tentativas if t["escolhida"]]
@@ -210,24 +226,27 @@ def main():
 
     # 1) No terminal: a escolhida de cada caso, zona e corpo todo lado a lado
     print(f"\n{len(runs)} alinhamento(s) com escolha automática\n")
-    cab = (f"{'Caso':<8} {'Escolhida':<15} {'Cons.':<5} | {'ZONA med':>8} {'RMS':>5} {'P95':>6} {'máx':>6} {'≤2':>6} {'≤5':>6}"
+    cab = (f"{'Caso':<8} {'Zona':<4} {'Escolhida':<15} {'Cons.':<5} | {'ZONA med':>8} {'RMS':>5} {'P95':>6} {'máx':>6} {'≤2':>6} {'≤5':>6}"
            f" {'pts%':>5} | {'TODO med':>8} {'RMS':>5} {'P95':>6} {'máx':>6} {'≤2':>6} {'≤5':>6}")
     print(cab)
     print("-" * len(cab))
     for run in runs:
         t = escolhida_de.get(run["registration_run_id"])
         if t is None:
-            print(f"{run['caso']:<8} {'nenhuma':<15} {'—':<5} | {run['selection_reason']}")
+            print(f"{run['caso']:<8} {'M' if _zona_tipo(run) == 'manual' else '':<4} {'nenhuma':<15} {'—':<5} | {run['selection_reason']}")
             continue
         z, s = t["zona"], t["scan_todo"]
         def f(d, chave, casas):
             return "—" if d.get(chave) is None else f"{float(d[chave]):.{casas}f}"
-        print(f"{run['caso']:<8} {t['receita']:<15} {'sim' if run['has_consensus'] else 'não':<5} | "
+        print(f"{run['caso']:<8} {'M' if _zona_tipo(run) == 'manual' else '':<4} {t['receita']:<15} {'sim' if run['has_consensus'] else 'não':<5} | "
               f"{f(z, 'median_mm', 2):>8} {f(z, 'rms_mm', 2):>5} {f(z, 'p95_mm', 1):>6} {f(z, 'max_mm', 1):>6} "
               f"{f(z, 'pct_le_2mm', 1):>6} {f(z, 'pct_le_5mm', 1):>6} {f(z, 'points_pct', 0):>5} | "
               f"{f(s, 'median_mm', 2):>8} {f(s, 'rms_mm', 2):>5} {f(s, 'p95_mm', 1):>6} {f(s, 'max_mm', 1):>6} "
               f"{f(s, 'pct_le_2mm', 1):>6} {f(s, 'pct_le_5mm', 1):>6}")
     print("\nmm (mediana, RMS, P95, máx) e % de pontos (≤2, ≤5, pts% = pontos do scan dentro da zona)")
+    print("Zona M = definida manualmente: reportar à parte, fora dos agregados da zona automática")
+    n_auto = sum(1 for run in runs if _zona_tipo(run) == "automatica")
+    print(f"{n_auto} com zona automática, {len(runs) - n_auto} com zona manual")
 
     # As tentativas de cada caso: quanto cada uma está desviada da escolhida (a base do consenso)
     for run in runs:
@@ -249,7 +268,7 @@ def main():
     # 3) escolhidas.csv
     with open(pasta / "escolhidas.csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f, delimiter=";")
-        w.writerow(["caso", "alinhamento", "data", "tentativas_sucesso", "consenso", "escolhida", "metodo_fino",
+        w.writerow(["caso", "zona_tipo", "alinhamento", "data", "tentativas_sucesso", "consenso", "escolhida", "metodo_fino",
                     "razao", "zona_pontos_pct"]
                    + [f"zona_{n}" for n, _, _ in METRICAS] + [f"todo_{n}" for n, _, _ in METRICAS]
                    + ["intervalo_tc_scan_min", "duracao_alinhamento_s", "plano_direito", "plano_esquerdo",
@@ -259,7 +278,7 @@ def main():
             z = t["zona"] if t else {}
             s = t["scan_todo"] if t else {}
             w.writerow(
-                [run["caso"], run["run_uuid"][:8], run["started_at"].strftime("%Y-%m-%d %H:%M"),
+                [run["caso"], _zona_tipo(run), run["run_uuid"][:8], run["started_at"].strftime("%Y-%m-%d %H:%M"),
                  f"{run['n_success']}/{run['n_recipes']}",
                  "" if run["has_consensus"] is None else ("sim" if run["has_consensus"] else "não"),
                  t["receita"] if t else "", _metodo_fino(t["receita"]) if t else "", run["selection_reason"],
@@ -274,14 +293,14 @@ def main():
     # 4) tentativas.csv
     with open(pasta / "tentativas.csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f, delimiter=";")
-        w.writerow(["caso", "alinhamento", "receita", "metodo_fino", "grosseiro", "estado", "escolhida",
+        w.writerow(["caso", "zona_tipo", "alinhamento", "receita", "metodo_fino", "grosseiro", "estado", "escolhida",
                     "dist_escolhida_mm", "motivo_paragem_icp",
                     "fitness_grosseiro_pct", "fitness_final_pct", "rmse_mm", "xi_pct", "duracao_s", "zona_pontos_pct"]
                    + [f"zona_{n}" for n, _, _ in METRICAS] + [f"todo_{n}" for n, _, _ in METRICAS] + ["avisos"])
         for t in tentativas:
             run = t["run"]
             w.writerow(
-                [run["caso"], run["run_uuid"][:8], t["receita"], _metodo_fino(t["receita"]),
+                [run["caso"], _zona_tipo(run), run["run_uuid"][:8], t["receita"], _metodo_fino(t["receita"]),
                  t["receita"].split("+", 1)[0] if t["receita"] else "", t["estado"], "sim" if t["escolhida"] else "",
                  _num(t["dist_escolhida"]), t["motivo_paragem"] or "",
                  _num(t["fitness_grosseiro"]), _num(t["fitness_final"]), _num(t["rmse"], 3), _num(t["xi"]),

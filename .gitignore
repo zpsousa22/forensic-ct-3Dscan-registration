@@ -3,3 +3,20 @@ __pycache__/
 *.pyc
 assets/
 Claude outputs/
+.vscode/
+GRAFICOSIMAGENS FINAIS/
+Imagens Zonas.zip
+
+# experiments: so ficam no git os scripts que geram resultados da tese
+experiments/*
+!experiments/results_table.py
+!experiments/plot_resultados_casos.py
+!experiments/plot_grosseiro_casos.py
+!experiments/plot_caracteristicas_casos.py
+!experiments/plot_imc_mediana.py
+!experiments/pca_hipoteses_casos.py
+!experiments/figura_zona_casos.py
+!experiments/plot_recovery.py
+!experiments/run_recovery.py
+!experiments/fpfh_repeatability.py
+!experiments/validate_open3d.py

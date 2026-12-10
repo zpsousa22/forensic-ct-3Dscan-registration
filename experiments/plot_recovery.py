@@ -4,17 +4,20 @@ so teste: nao entra na app nem na bd. le o csv do experiments/run_recovery.py.
 usa so csv + matplotlib (sem pandas, que nao esta no ambiente).
 
 sucesso = o ensaio nao falhou e o erro (deslocamento rms) ficou abaixo de --limite_mm (5 mm, como no run_recovery).
-grava <nome>.pdf (para a tese) e <nome>.png na pasta do csv.
+grava <nome>.pdf (para a tese) e <nome>.png na pasta do csv e copia-os para GRAFICOS FINAIS.
 
 uso:
   python -m experiments.plot_recovery --csv "assets\CASO2_10\recuperacao\recuperacao_fino_v03.csv"
 """
 import argparse
 import csv
+import shutil
 from collections import defaultdict
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+
+from crc.add_asset import get_project_root
 
 METODOS = [("p2p", "Ponto-a-ponto", "o", "-"), ("p2pl", "Ponto-a-plano", "s", "-"),
            ("trim", "TrICP", "^", "--"), ("gicp", "GICP", "D", "--")]
@@ -45,6 +48,7 @@ def main():
         taxas = [100 * contagem[(chave, a)][0] / contagem[(chave, a)][1] for a in angulos]
         ax.plot(angulos, taxas, marker=marcador, linestyle=estilo, linewidth=1.4, markersize=5, label=nome)
         print(f"  {nome:14}", " ".join(f"{t:5.0f}" for t in taxas))
+    ax.set_title("Taxa de sucesso do refinamento por ângulo")
     ax.set_xlabel("Ângulo da rotação aplicada (°)")
     ax.set_ylabel("Taxa de sucesso (%)")
     ax.set_xticks(angulos)
@@ -57,6 +61,10 @@ def main():
         destino = ficheiro.parent / f"{args.nome}.{ext}"
         fig.savefig(destino, dpi=200)
         print(f"Gravado: {destino}")
+        finais = Path(get_project_root()) / "GRAFICOS FINAIS"  # figuras finais da tese
+        finais.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(destino, finais / destino.name)
+        print(f"Copiado para: {finais}")
     n_min = min(n for _, n in contagem.values())
     print(f"({n_min} repetições por ângulo e método; sucesso = sem falha e erro < {args.limite_mm} mm)")
 
