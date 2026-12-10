@@ -59,7 +59,7 @@ def show_stats_page(parent):
 
     dados = get_stats()
     if dados is None:
-        ttk.Label(pagina, text="Não foi possível ler a base de dados.", foreground=COLOR_SEM_ESCOLHA).pack(anchor="w")
+        ttk.Label(pagina, text="Não foi possível ler a base de dados.", foreground=COR_SEM_ESCOLHA).pack(anchor="w")
         return
 
     # 1) Faixa de totais
