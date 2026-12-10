@@ -1,4 +1,3 @@
-import tkinter as tk
 from tkinter import ttk
 
 # Paleta de cores da app — verde-água/teal escuro

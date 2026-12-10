@@ -115,7 +115,6 @@ def figura_zona_vs_corpo(escolhidas, marcar, caminho, tese=False):
     chaves = {"median": ("zona_mediana", "todo_mediana"), "ate2": ("zona_ate2", "todo_ate2"),
               "ate5": ("zona_ate5", "todo_ate5")}
     fig, eixos = plt.subplots(1, 3, figsize=(8, 5.2))
-    rng = np.random.default_rng(1)
     for ax, (titulo, rotulo, chave) in zip(eixos, metricas):
         k_zona, k_todo = chaves[chave]
         casos, zona, todo = [], [], []

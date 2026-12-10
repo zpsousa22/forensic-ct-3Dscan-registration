@@ -1,8 +1,8 @@
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import ttk
 from UI.UI_popups import open_exam_popup, show_success, open_change_password_popup
 from UI.UI_users import show_users_page
-from UI.UI_theme import COLOR_SURFACE, COLOR_PRIMARY_LIGHT, COLOR_BORDER, COLOR_TEXT, COLOR_TEXT_MUTED, FONT_TITLE, FONT_SUBTITLE, FONT_BODY
+from UI.UI_theme import FONT_TITLE, FONT_SUBTITLE, FONT_BODY
 from UI.UI_cases import show_cases_page
 from UI.UI_audit import show_audit_page
 from UI.UI_stats import show_stats_page

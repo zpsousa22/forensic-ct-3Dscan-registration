@@ -20,3 +20,4 @@ experiments/*
 !experiments/run_recovery.py
 !experiments/fpfh_repeatability.py
 !experiments/validate_open3d.py
+!experiments/alinhar_casos.py

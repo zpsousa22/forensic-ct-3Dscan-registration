@@ -4,7 +4,7 @@ Código da dissertação de mestrado (ISEP / INMLCF, I.P.): uma aplicação que 
 
 ## Requisitos
 
-- Python 3 (a tese foi feita num ambiente conda) com `tkinter` instalado
+- Python 3.13 (a tese foi feita num ambiente conda) com `tkinter` instalado
 - MySQL 8.0 ou superior (o esquema usa `utf8mb4_0900_ai_ci` e restrições `CHECK`)
 - Os pacotes de `requirements.txt`
 
@@ -85,3 +85,4 @@ Correm-se na pasta do projeto com `python -m experiments.<nome>`. Precisam da ba
 | `run_recovery`, `plot_recovery` | Teste de recuperação do refinamento e respetiva figura |
 | `fpfh_repeatability` | Repetibilidade do FPFH |
 | `validate_open3d` | Validação do refinamento próprio contra o Open3D |
+| `alinhar_casos` | Realinha todos os casos de teste com a zona final, para os números da tese saírem da mesma versão do método. **Altera a base de dados e apaga os alinhamentos antigos de cada caso**: usa-se primeiro com `--so-ver` |

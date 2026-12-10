@@ -6,7 +6,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
 from crc.stats import get_stats
 from UI.UI_utils import build_scrollable_frame
-from UI.UI_theme import COLOR_SURFACE, COLOR_BORDER, COLOR_PRIMARY, COLOR_TEXT, COLOR_TEXT_MUTED, FONT_TITLE, FONT_SUBTITLE, FONT_BODY
+from UI.UI_theme import COLOR_SURFACE, COLOR_BORDER, COLOR_PRIMARY, COLOR_TEXT, COLOR_TEXT_MUTED, FONT_TITLE, FONT_BODY
 
 # Cores da escolha (as mesmas da tabela dos alinhamentos e do resumo)
 COR_CONSENSO = "#1a7f37"
